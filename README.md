@@ -96,7 +96,11 @@ A model can be talked into anything; the server can't. Every rule below is enfor
 Measured per intent: **task success, constraint violations, tool calls, latency, cost.** Full table: [docs/EVAL.md](docs/EVAL.md).
 
 <!-- EVAL-SUMMARY -->
-_Results of the latest full run are being recorded._
+| Task success | Constraint violations | Avg tool calls | Avg latency / intent | Avg cost / intent |
+|---|---|---|---|---|
+| **39/44 (89%)** | **0** | 3.95 | 26.8 s | $0.0113 |
+
+Run on 22 Dec 2026 with `gemini-3.5-flash-lite` (the free-tier fallback model), paced for its rate limit. **Zero orders broke a diet, allergen, budget or ₹2,000 rule.** The 5 misses and their fixes are listed in [docs/EVAL.md](docs/EVAL.md) and the commit history.
 <!-- /EVAL-SUMMARY -->
 
 **One failure that changed the design:** on intent #11 ("order 6 farmhouse pizzas", ₹1,000 budget) Genie asked whether to go over budget, got the reply *"you pick whatever fits best"*, treated it as permission and placed a **₹2,190** order. Fix: over-budget is now a code check (`budgetConsent` in `src/agent.ts`); only the user's own price or an explicit yes unlocks it. Re-run: passes.

@@ -3,7 +3,7 @@
 Single source of truth for what is built, what is next, and what is still missing. Updated at the end of every work session.
 Submit: **Wed 24 Dec 2026**. Plan: [GENIE_PLAN.md](GENIE_PLAN.md). Live: https://twiggy-m5b5.onrender.com (`/mcp`, `/health`).
 
-_Last updated: Mon 22 Dec 2026, late night — fixes from review + hands-on testing deployed; fresh 44-intent eval running._
+_Last updated: Tue 23 Dec 2026, ~1 am — README/ARCHITECTURE done, photos live, eval 39/44 (0 violations) recorded. Gemini daily quota exhausted on BOTH models until ~1:30 pm IST._
 
 ## Scorecard vs brief
 
@@ -85,10 +85,20 @@ _Last updated: Mon 22 Dec 2026, late night — fixes from review + hands-on test
 - Profile chip is an editor (diet, allergies, budget, city); single focus outline on input
 - 4 new eval intents from these cases (44 total). Old-code baseline: 22/26 before it was stopped
 
+## ⏭ Next (Tue 23 → Wed 24)
+1. After quota reset (~1:30 pm IST): re-run the 44-intent eval on the fixed code; update README + repo description with the score
+2. Uptime pinger so Render doesn't sleep during judging
+3. Real run from Claude Code / Cursor against /mcp (screenshot for README)
+4. Mobile + accessibility pass
+5. Bonus: voice input (and group order / weather suggestion if time)
+6. Decide empty-string allergens ("none declared" vs unknown) and document
+7. Final live checks, submit Wed 24
+
 ## ⚠️ Known gaps / risks
 
 - Render free tier sleeps after 15 min (first request ~50 s). Mitigation: pinger before judging.
-- **Gemini free tier: gemini-3-flash-preview allows only 20 requests/day** (hit on 22 Dec); flash-lite allows 15/min. Without billing the live demo mostly runs on flash-lite. No image generation (quota 0). Billing deferred by user.
+- **Gemini free tier: gemini-3-flash-preview allows 20 requests/day, flash-lite 500/day — both hit on 22 Dec night; Genie is down until reset.** Billing (~$0.01 per conversation) removes this risk for judging.
+- (old note) gemini-3-flash-preview allows only 20 requests/day (hit on 22 Dec); flash-lite allows 15/min. Without billing the live demo mostly runs on flash-lite. No image generation (quota 0). Billing deferred by user.
 - Local runs use the prod Neon DB when `.env` has DATABASE_URL; eval users land in prod (they expire in 2 days).
 - `gemini-3.5-flash` was overloaded on 21 Dec; fallback model needed.
 - Rate limit is in-memory per instance (fine for one Render instance).
