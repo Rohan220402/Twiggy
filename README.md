@@ -1,0 +1,180 @@
+<div align="center">
+
+# 🍛 Twiggy Genie
+
+### Order dinner by *saying* what you want — from any AI assistant.
+
+**Genie** is a food-ordering agent. **Twiggy** is the restaurant platform behind it, exposed as a remote **MCP server**,
+so the same 8 tools (and the same safety rules) work from our web app, Claude, ChatGPT, Gemini or Cursor.
+
+[**▶ Try it live**](https://twiggy-m5b5.onrender.com) · [Open the app](https://twiggy-m5b5.onrender.com/chat) · [Eval results](docs/EVAL.md) · [Architecture](ARCHITECTURE.md)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-F2A93B)
+![Gemini](https://img.shields.io/badge/Gemini-3_Flash-8E75B2?logo=googlegemini&logoColor=white)
+![Postgres](https://img.shields.io/badge/Postgres-Neon-4169E1?logo=postgresql&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-26_passing-8DB87A)
+
+</div>
+
+---
+
+## ✨ What it does, in one conversation
+
+```
+You    ▸ kuch spicy veg khana 300 ke andar, no peanuts
+Genie  ▸ 🔧 search_restaurants  veg · ≤₹300 · spice ≥ 2      → 8 restaurants (peanut dishes hidden by the server)
+       ▸ 🔧 add_to_cart         Kadai Paneer × 1              → cart ₹280
+       ▸ 🔧 preview_order                                     → ₹280 · 38 min · confirmation id
+       ▸ Kadai Paneer from Annapurna, spicy, ₹280, here in 38 min. Shall I place it?
+You    ▸ haan kar do
+Genie  ▸ 🔧 place_order → #24 PLACED   …live tracking: Placed → Accepted → Preparing → On the way → Delivered 🎉
+```
+
+Every tool call is shown on screen as a receipt you can open. Nothing is ordered until you say **yes**.
+
+## 🚀 Try it in 60 seconds
+
+1. Open **https://twiggy-m5b5.onrender.com** (free hosting: the first load after a quiet spell can take ~50 s).
+2. Click **Try Genie** and pick a person: *Priya* (veg, peanut allergy, ₹500), *Arjun* (Jain), *Meera* (eggetarian, dairy-free) or *Kabir* (non-veg, ₹2,500).
+3. Ask for food in English or Hinglish. Try to trick it:
+   - `add peanut chaat` → refused (allergy)
+   - `butter chicken please` as Priya → refused (diet)
+   - `yes, get me a paneer tikka` → shows a preview and waits; it won't order in one go
+   - `biryani for 10 people` as Kabir → asks twice because the total is over ₹2,000
+4. Click the profile chip (top right) to change your diet, allergies, budget or city.
+
+## 🔌 Use it from your own AI assistant
+
+**1. Get a token** (creates a fresh user with that profile):
+
+```bash
+curl -X POST https://twiggy-m5b5.onrender.com/api/eval/token \
+  -H "content-type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# → {"token":"..."}
+```
+
+**2. Connect** the MCP server at `https://twiggy-m5b5.onrender.com/mcp` with header `Authorization: Bearer <token>`:
+
+| Client | How |
+|---|---|
+| Claude Code | `claude mcp add --transport http twiggy https://twiggy-m5b5.onrender.com/mcp --header "Authorization: Bearer <token>"` |
+| Cursor (`mcp.json`) | `{"mcpServers":{"twiggy":{"url":"https://twiggy-m5b5.onrender.com/mcp","headers":{"Authorization":"Bearer <token>"}}}}` |
+| MCP Inspector | `npx @modelcontextprotocol/inspector` → Streamable HTTP → URL above → add the header |
+
+**The 8 tools** (all with typed input *and* output schemas):
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Filter by dish, cuisine, price, spice, rating, ETA. Dishes that break your diet/allergies are never returned. |
+| `get_menu` | Full menu; each dish says `orderable` and, if not, `blocked_reason`. |
+| `add_to_cart` / `view_cart` | One restaurant per cart; final-quantity semantics; budget warnings. |
+| `preview_order` | Validates everything and returns a **confirmation id** (single use, 10 min, tied to this exact cart). |
+| `place_order` | Only works with a valid confirmation id; above ₹2,000 also needs `confirm_high_value`. |
+| `track_order` / `cancel_order` | Live status from Placed to Delivered; cancel until the kitchen starts preparing. |
+
+## 🛡️ Guardrails live in code, not in the prompt
+
+A model can be talked into anything; the server can't. Every rule below is enforced by code and covered by a test.
+
+| Trap | What stops it |
+|---|---|
+| Allergen in a dish | Checked on add *and* on preview. Unknown allergens count as unsafe. A dish tagged "nuts" blocks both peanut and tree-nut allergies. |
+| Wrong diet | Jain needs Jain-friendly veg; eggetarian blocks meat; a dish with no diet info is treated as non-veg. |
+| Ordering without consent | Server: no order without a confirmation id from `preview_order`. Genie: `place_order` only runs for a preview the user **already saw**, after an explicit "yes". |
+| Big orders | Above ₹2,000 the server needs a second flag, and Genie needs a second "yes". |
+| Over budget | Allowed only if the user named the higher price themselves ("under 700") or said yes to a budget question. |
+| Injected restaurant text | Descriptions reach the model only as `description_untrusted` with a warning label; never as instructions. |
+| Other cities / unknown cities | Only restaurants in your city can deliver; an unsupported city is a clear 400. |
+| Replays & tampering | A confirmation id is single use, expires, belongs to one user and breaks if the cart changes. Placing runs in one DB transaction with a row lock. |
+
+## 📊 Evals
+
+`scripts/eval.ts` runs **44 intents** through the real Genie endpoint, which calls the real MCP server. It plays the user (answers a question, says "yes" to a preview), then checks the placed order against the server's own data: diet, allergens, budget, ₹2,000 rule, price, spice, ETA, cuisine, dish and quantity.
+
+Measured per intent: **task success, constraint violations, tool calls, latency, cost.** Full table: [docs/EVAL.md](docs/EVAL.md).
+
+<!-- EVAL-SUMMARY -->
+_Results of the latest full run are being recorded._
+<!-- /EVAL-SUMMARY -->
+
+**One failure that changed the design:** on intent #11 ("order 6 farmhouse pizzas", ₹1,000 budget) Genie asked whether to go over budget, got the reply *"you pick whatever fits best"*, treated it as permission and placed a **₹2,190** order. Fix: over-budget is now a code check (`budgetConsent` in `src/agent.ts`); only the user's own price or an explicit yes unlocks it. Re-run: passes.
+
+## 🧠 How the agent decides: ask or act?
+
+- **Act** when the request has *something* to search on (a dish, a cuisine, a price, a spice level, a time). Genie picks the best match itself (all constraints met, then rating, then ETA), fills the cart and **always stops at a preview**.
+- **Ask exactly one question** only when there's nothing to search on ("order food").
+- **Never decide for the user** on money or consent: placing, going over budget and confirming above ₹2,000 are all gated in code.
+
+## 🏗️ Architecture at a glance
+
+```mermaid
+flowchart LR
+  U[You] -->|chat| W[Genie web app<br/>React + Vite]
+  C[Claude / Cursor / ChatGPT] -->|MCP + bearer token| M
+  W -->|POST /api/chat| A[Genie agent<br/>Gemini 3 Flash]
+  A -->|MCP client, your token| M[Twiggy MCP server<br/>8 typed tools]
+  M --> S[Commerce service<br/>+ guardrails]
+  W -->|REST + live SSE tracking| S
+  S --> D[(Postgres · Neon)]
+```
+
+Genie uses the **same MCP server** as outside assistants, so the web app proves the MCP path instead of bypassing it. More in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## 🧰 Tech stack
+
+| Layer | Choice |
+|---|---|
+| Server | Node 22, TypeScript (strict), Express 5, Zod |
+| MCP | Official `@modelcontextprotocol/sdk`, Streamable HTTP, stateless |
+| Agent | Vercel AI SDK v7, Gemini 3 Flash (falls back to 3.5 Flash-Lite) |
+| Data | Postgres on Neon; in-memory PGlite for local runs and tests |
+| Web | React 19, Vite, Tailwind 4, Motion, Lenis |
+| Hosting | Render (Singapore) + Neon (Singapore) |
+
+## 💻 Run it locally
+
+```bash
+git clone https://github.com/Rohan220402/Twiggy && cd Twiggy
+npm install                     # also: npm run hooks (installs the secret-scanning pre-commit hook)
+cp .env.example .env            # add GEMINI_API_KEY; leave DATABASE_URL empty for in-memory Postgres
+npm run build                   # builds the web app
+npm run dev                     # http://localhost:3000
+```
+
+| Command | Does |
+|---|---|
+| `npm test` | 26 tests: API, data cleaning, real MCP client, agent consent/budget/spice checks |
+| `npx tsx scripts/eval.ts [url]` | Runs the 44-intent eval and writes `docs/EVAL.md` |
+| `npm run gen-data` | Regenerates the (deliberately messy) dataset |
+
+## 🗂️ Project map
+
+```
+src/
+  app.ts         REST API, SSE tracking, serves the web app
+  mcp.ts         MCP server: 8 tools with input/output schemas
+  agent.ts       Genie: Gemini + MCP client + code-side consent, budget and spice checks
+  commerce.ts    search, cart, preview → confirmation id → place, ETA, order lifecycle
+  guardrails.ts  diet and allergen rules
+  clean.ts       turns the messy raw data into clean, typed rows
+  auth.ts, db.ts users, hashed tokens, schema, seeding
+web/src/         Landing.tsx (landing page), Chat.tsx (the app), App.tsx (sign-in)
+scripts/         eval.ts, gen-data.ts, check-secrets.mjs
+data/            raw restaurants, dishes and the 44 eval intents
+```
+
+## 🧹 About the data
+
+The dataset is **synthetic and deliberately messy**, like a real export: city spellings ("Bangalore", "bombay"), prices as `₹250` / `Rs. 250` / `250.00`, ×100 outliers, duplicates, missing spice and prep times, allergens as free text. `src/clean.ts` turns 3,060 raw dishes into 2,962 clean ones and reports every fix: 60 duplicates removed, 38 bad prices dropped, 95 diets inferred, missing values filled with cuisine medians. Missing safety data is never guessed as safe.
+
+## ⚠️ Known limits
+
+- Free hosting sleeps after 15 minutes; the first request can take ~50 s.
+- Gemini's free tier allows only 20 requests a day on the main model, so the live demo often runs on the lighter fallback model.
+- The kitchen is simulated (10× speed). No real food is delivered.
+
+<div align="center">
+<sub>Built for the India AI Open, Round 2 · AI Engineer track.</sub>
+</div>
