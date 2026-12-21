@@ -60,8 +60,9 @@ _Last updated: Mon 22 Dec 2026 — landing page built and deployed._
 
 **Tue 23**
 - [x] Landing: loader, hero replay, works-in-any-assistant strip, guardrail cards, scroll story, city marquee (/ = landing, /chat = app)
-- [ ] Live tracking over SSE (G3), preference memory "your usual" (G2)
-- [ ] Eval script (25+ intents): task success, constraint violations, avg tool calls, latency, cost → README
+- [x] Live tracking over SSE (G3): `GET /api/orders/:id/stream`, token in header (fetch stream, not EventSource), test added
+- [x] Preference memory (G2): last 5 orders go into Genie's system prompt ("the usual", "same as last time"); "Your usual" card on the chat start screen
+- [x] Eval script `scripts/eval.ts` (40 intents) → `docs/EVAL.md` + `eval/results.json`; README summary still to write
 - [ ] Fix eval failures; write up one failure + change for the walkthrough
 
 **Wed 24**
@@ -73,7 +74,8 @@ _Last updated: Mon 22 Dec 2026 — landing page built and deployed._
 ## ⚠️ Known gaps / risks
 
 - Render free tier sleeps after 15 min (first request ~50 s). Mitigation: pinger before judging.
-- Gemini free tier: no image generation (quota 0); possible daily limits during evals. Billing deferred by user.
+- **Gemini free tier: gemini-3-flash-preview allows only 20 requests/day** (hit on 22 Dec); flash-lite allows 15/min. Without billing the live demo mostly runs on flash-lite. No image generation (quota 0). Billing deferred by user.
+- Local runs use the prod Neon DB when `.env` has DATABASE_URL; eval users land in prod (they expire in 2 days).
 - `gemini-3.5-flash` was overloaded on 21 Dec; fallback model needed.
 - Unknown cities fall back to Bengaluru (marked `ponytail:` in `src/auth.ts`).
 - Rate limit is in-memory per instance (fine for one Render instance).
@@ -82,6 +84,8 @@ _Last updated: Mon 22 Dec 2026 — landing page built and deployed._
 - Dataset is synthetic; swap in the official one if it appears (same shape, one seed run).
 
 ## Walkthrough notes (collect as we go)
+
+- **Eval failure → fix:** #7 "kung pao chicken" (peanut allergy): the model searched 8 times, hit the step limit and returned no answer. Fix: last step forced text-only (`prepareStep` → toolChoice none) + "search at most twice, then say you can't find it safely". Re-run: pass in 3 calls.
 
 - **Ask vs act:** first spike asked "which one?" after search; changed the prompt to pick the best (constraints → rating → ETA), preview it, and name 2 alternatives. One question only when nothing is searchable.
 - **Two layers for consent:** server needs a confirmation id; Genie additionally refuses place_order in code unless the user's last message is an explicit yes (regex with negation check, Hinglish included).

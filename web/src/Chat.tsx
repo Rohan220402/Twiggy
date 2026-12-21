@@ -39,7 +39,8 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
   const { messages, sendMessage, status, stop, error } = useChat<Msg>({ transport, onError: (e) => toast.error(e.message || "Genie couldn't answer") });
   const busy = status === "submitted" || status === "streaming";
 
-  useEffect(() => { api<Me>("/api/me").then(setMe).catch(() => {}); }, []);
+  const [usual, setUsual] = useState<Order | null>(null);
+  useEffect(() => { api<Me>("/api/me").then(setMe).catch(() => {}); api<Order[]>("/api/orders").then((os) => setUsual(os.find((o) => o.status !== "CANCELLED") ?? null)).catch(() => {}); }, []);
   // Any finished tool call may have changed the cart: refetch it (cheap, and the server is the source of truth).
   const doneTools = messages.flatMap(tools).filter((p) => p.state === "output-available").length;
   useEffect(() => { api<Cart>("/api/cart").then(setCart).catch(() => {}); }, [doneTools]);
@@ -80,7 +81,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
         <section className="flex flex-col min-h-0 min-w-0">
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-2xl mx-auto px-5 py-8 space-y-6">
-              {messages.length === 0 && <Empty me={me} onPick={send} />}
+              {messages.length === 0 && <Empty me={me} usual={usual} onPick={send} />}
               {messages.map((m) => <Message key={m.id} m={m} />)}
               {status === "submitted" && <Thinking />}
               {error && <p className="text-chili text-sm flex items-center gap-2"><CircleAlert size={14} /> {error.message || "Something went wrong."}</p>}
@@ -118,11 +119,19 @@ function ProfileChip({ me }: { me: Me }) {
   );
 }
 
-function Empty({ me, onPick }: { me: Me | null; onPick: (t: string) => void }) {
+function Empty({ me, usual, onPick }: { me: Me | null; usual: Order | null; onPick: (t: string) => void }) {
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="pt-10">
       <h2 className="font-display text-4xl leading-tight">Hungry{me ? `, ${me.name.split(" ")[0]}` : ""}? <span className="italic text-saffron">Just say it.</span></h2>
       <p className="text-muted mt-3">I'll search, fill the cart and show you a preview. Nothing is ordered until you say yes.</p>
+      {usual && (
+        <motion.button onClick={() => onPick("Order my usual")} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring}
+          className="mt-8 w-full text-left rounded-2xl border border-saffron/30 bg-saffron/5 p-4 hover:border-saffron/60 transition-colors cursor-pointer flex items-center gap-4">
+          <span className="grid place-items-center size-10 rounded-full bg-saffron text-ink shrink-0"><Receipt size={16} /></span>
+          <span className="flex-1"><span className="font-mono text-[11px] uppercase tracking-widest text-saffron">Your usual</span>
+            <span className="block font-display text-lg">{usual.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</span>
+            <span className="text-sm text-muted">{usual.restaurant_name} · {inr(usual.total)}</span></span>
+        </motion.button>)}
       <div className="flex flex-wrap gap-2 mt-8">
         {SUGGESTIONS.map((s, i) => (
           <motion.button key={s} onClick={() => onPick(s)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.1 + i * 0.05 }}
@@ -259,14 +268,23 @@ function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | 
 
 const STEPS: [string, string, typeof Receipt][] = [["PLACED", "Placed", Receipt], ["ACCEPTED", "Accepted", Check], ["PREPARING", "Preparing", ChefHat], ["OUT_FOR_DELIVERY", "On the way", Bike], ["DELIVERED", "Delivered", Home]];
 
-// ponytail: polls every 4s; Tue swaps this for the SSE stream (G3).
+// Live tracking over SSE (fetch stream, so the bearer token stays in a header, not the URL).
 function Tracking({ id }: { id: number }) {
   const [o, setO] = useState<Order | null>(null);
   const celebrated = useRef(false);
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
-    const tick = () => api<Order>(`/api/orders/${id}`).then((x) => { setO(x); if (!["DELIVERED", "CANCELLED"].includes(x.status)) t = setTimeout(tick, 4000); }).catch(() => {});
-    tick(); return () => clearTimeout(t);
+    const ac = new AbortController();
+    (async () => {
+      const r = await fetch(`/api/orders/${id}/stream`, { headers: { authorization: `Bearer ${getToken()}` }, signal: ac.signal });
+      const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += value; const events = buf.split("\n\n"); buf = events.pop()!;
+        for (const e of events) if (e.startsWith("data: ")) setO(JSON.parse(e.slice(6)));
+      }
+    })().catch(() => {});
+    return () => ac.abort();
   }, [id]);
   useEffect(() => {
     if (o?.status === "DELIVERED" && !celebrated.current) { celebrated.current = true; confetti({ particleCount: 90, spread: 70, origin: { x: 0.85, y: 0.3 }, colors: ["#F2A93B", "#E4572E", "#8DB87A", "#E8C547"] }); }

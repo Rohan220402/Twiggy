@@ -125,3 +125,28 @@ test("ETA and lifecycle simulator", () => {
   assert.deepEqual([0, 1, 2, 15, 30].map((m) => orderStatus(o, placed + m * min)),
     ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
 });
+
+test("live tracking streams order status over SSE and ends on cancel", async () => {
+  const t = await evalUser({ diet: "veg", city: "Bengaluru", budget: 2000 });
+  const d = await dish("d.diet='veg' and d.price < 400");
+  await call("POST", "/api/cart/items", t, { dish_id: d.id, quantity: 1 });
+  const { confirmation_id } = (await call("POST", "/api/orders/preview", t, {})).body;
+  const { order_id } = (await call("POST", "/api/orders", t, { confirmation_id })).body;
+  const r = await fetch(`${base}/api/orders/${order_id}/stream`, { headers: { authorization: `Bearer ${t}` } });
+  assert.equal(r.headers.get("content-type"), "text/event-stream");
+  await call("POST", `/api/orders/${order_id}/cancel`, t);
+  const text = await r.text(); // stream closes itself after CANCELLED
+  const statuses = text.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)).status);
+  assert.deepEqual([statuses[0], statuses.at(-1)], ["PLACED", "CANCELLED"]);
+  assert.equal((await fetch(`${base}/api/orders/999999/stream`, { headers: { authorization: `Bearer ${t}` } })).status, 404);
+});
+
+test("cities: unknown city is a 400, other-city restaurants can't be ordered from", async () => {
+  const bad = await call("POST", "/api/eval/token", undefined, { diet: "veg", allergens: [], city: "Kolkata", budget: 500 });
+  assert.equal(bad.status, 400);
+  assert.match(JSON.stringify(bad.body), /Bengaluru, Mumbai/);
+  const t = await evalUser({ diet: "nonveg", city: "Mumbai", budget: 5000 });
+  const far = (await query("select d.id from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Delhi' limit 1")).rows[0];
+  const r = await call("POST", "/api/cart/items", t, { dish_id: far.id, quantity: 1 });
+  assert.equal(r.body.error, "OUT_OF_DELIVERY_AREA");
+});

@@ -40,7 +40,8 @@ const IMPLIED: [RegExp, string][] = [
   [/\begg\b|tiramisu/i, "egg"], [/cashew|pesto|kaju/i, "tree_nut"], [/sesame|til\b/i, "sesame"], [/soy|manchurian|schezwan|hakka/i, "soy"],
 ];
 export function cleanAllergens(v: unknown, name: string): string[] | null {
-  const declared = v == null ? null : (Array.isArray(v) ? v : String(v).split(/[,;|]/)).map(String).filter((s) => s.trim()).map(normAllergen);
+  const declared = v == null ? null : (Array.isArray(v) ? v : String(v).split(/[,;|]/)).map(String).filter((s) => s.trim())
+    .flatMap((s) => (/^\s*nuts?\s*$/i.test(s) ? ["peanut", "tree_nut"] : [normAllergen(s)])); // a dish that says "nuts" may be either: block both
   const implied = IMPLIED.filter(([re]) => re.test(name)).map(([, a]) => a);
   if (declared == null) return null; // unknown stays unknown: guardrails block it for allergic users
   return [...new Set([...declared, ...implied])].sort();

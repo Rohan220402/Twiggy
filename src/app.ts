@@ -74,7 +74,7 @@ export function createApp() {
   app.post("/api/eval/token", h(async (req) => {
     const p = z.object({
       diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).max(20).default([]),
-      city: z.string().max(50).optional(), budget: z.number().int().positive().default(500), name: z.string().max(40).optional(),
+      city: auth.City.optional(), budget: z.number().int().positive().default(500), name: z.string().max(40).optional(),
     }).parse(req.body);
     const id = await auth.createUser({ ...p, email: `eval-${randomBytes(6).toString("hex")}@eval.twiggy.local`, password: randomBytes(18).toString("base64url"), name: p.name ?? "Eval User" });
     return { token: await auth.issueToken(id, 2) };
@@ -106,6 +106,24 @@ export function createApp() {
   }));
   app.get("/api/orders", h(async (req) => c.listOrders(req.user)));
   app.get("/api/orders/:id", h(async (req) => c.trackOrder(req.user, int.parse(req.params.id))));
+  // G3 live tracking: Server-Sent Events, one event per status/ETA change, closes at DELIVERED/CANCELLED.
+  app.get("/api/orders/:id/stream", h(async (req, res) => {
+    const id = int.parse(req.params.id);
+    let last = JSON.stringify(await c.trackOrder(req.user, id)); // 404s before the stream opens
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-accel-buffering": "no" });
+    res.write(`data: ${last}\n\n`);
+    await new Promise<void>((done) => {
+      const stop = () => { clearInterval(t); res.end(); done(); };
+      const t = setInterval(async () => {
+        try {
+          const o = await c.trackOrder(req.user, id), s = JSON.stringify(o);
+          if (s !== last) { res.write(`data: ${s}\n\n`); last = s; } else res.write(": ping\n\n");
+          if (o.status === "DELIVERED" || o.status === "CANCELLED") stop();
+        } catch { stop(); }
+      }, 2000);
+      req.on("close", stop);
+    });
+  }));
   app.post("/api/orders/:id/cancel", h(async (req) => c.cancelOrder(req.user, int.parse(req.params.id))));
   return app;
 }

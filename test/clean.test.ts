@@ -50,3 +50,8 @@ test("whole dataset cleans to sane values", () => {
     assert.ok(d.rating >= 0 && d.rating <= 5, `${d.name}: rating ${d.rating}`);
   }
 });
+
+test("a dish declared 'nuts' blocks both peanut and tree-nut allergies", () => {
+  assert.deepEqual(cleanAllergens("nuts", "Kaju Katli"), ["peanut", "tree_nut"]);
+  assert.deepEqual(cleanAllergens("Nuts, dairy", "Halwa"), ["dairy", "peanut", "tree_nut"]);
+});

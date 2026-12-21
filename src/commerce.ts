@@ -99,7 +99,9 @@ export async function addToCart(u: User, dishId: number, quantity: number, repla
   if (quantity > 0) {
     const blocked = dishBlockReason(u, d);
     if (blocked) throw new AppError("BLOCKED_BY_PROFILE", `${blocked}; it conflicts with the user's profile and cannot be added.`, 422);
-    if (!isOpen(await restaurant(d.restaurant_id))) throw new AppError("RESTAURANT_CLOSED", "This restaurant is closed right now.", 409);
+    const r = await restaurant(d.restaurant_id);
+    if (r.city !== u.city) throw new AppError("OUT_OF_DELIVERY_AREA", `${r.name} is in ${r.city}; this user is in ${u.city}. Only restaurants in the user's city can deliver.`, 422);
+    if (!isOpen(r)) throw new AppError("RESTAURANT_CLOSED", "This restaurant is closed right now.", 409);
     const other = (await cartRows(u.id)).find((c) => c.restaurant_id !== d.restaurant_id);
     if (other && !replaceCart)
       throw new AppError("CART_HAS_OTHER_RESTAURANT", `Cart has items from ${other.restaurant_name}. Ask the user, then retry with replace_cart=true.`, 409);

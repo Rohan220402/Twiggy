@@ -29,8 +29,7 @@ export async function initDb(url = process.env.DATABASE_URL) {
     tx = (fn) => db.transaction((t) => fn((sql, p) => t.query(sql, p as any[])));
   }
   for (const stmt of SCHEMA.split(";").filter((s) => s.trim())) await query(stmt);
-  const { rows } = await query("select count(*)::int n from restaurants");
-  if (rows[0].n === 0) await seed();
+  await seed();
 }
 
 const SCHEMA = `
@@ -60,10 +59,12 @@ create table if not exists orders (
   items jsonb not null, total int not null, eta_minutes int not null, prep_minutes int not null default 0, cancelled_at timestamptz, created_at timestamptz not null default now());
 create index if not exists orders_user on orders(user_id)`;
 
+// Upsert on every boot: the cleaned data is deterministic, so a cleaning fix (e.g. the "nuts" allergen) reaches prod on redeploy.
 async function seed() {
   const r = cleanRestaurants(JSON.parse(readFileSync("data/restaurants.json", "utf8")));
   const d = cleanDishes(JSON.parse(readFileSync("data/dishes.json", "utf8")), new Set(r.rows.map((x) => x.id)));
   for (const [t, rows] of [["restaurants", r.rows], ["dishes", d.rows]] as const)
-    await query(`insert into ${t} select * from jsonb_populate_recordset(null::${t}, $1::jsonb)`, [JSON.stringify(rows)]);
+    await query(`insert into ${t} select * from jsonb_populate_recordset(null::${t}, $1::jsonb)
+      on conflict (id) do update set ${Object.keys(rows[0]).filter((k) => k !== "id").map((k) => `${k}=excluded.${k}`).join(", ")}`, [JSON.stringify(rows)]);
   if (process.env.NODE_ENV !== "test") console.log("seed cleaning report", { restaurants: r.report, dishes: d.report });
 }

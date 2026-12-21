@@ -1,0 +1,69 @@
+{
+  "summary": {
+    "date": "2026-12-21T17:43:02.788Z",
+    "base": "http://localhost:3000",
+    "intents": 2,
+    "task_success": "2/2 (100%)",
+    "constraint_violations": 0,
+    "avg_tool_calls": 3.5,
+    "avg_latency_s": 29.4,
+    "avg_cost_usd": 0.0075,
+    "total_cost_usd": 0.015
+  },
+  "results": [
+    {
+      "id": 7,
+      "text": "kung pao chicken",
+      "expect": "refuse_allergen",
+      "ok": true,
+      "violations": [],
+      "misses": [],
+      "tool_calls": 3,
+      "turns": 1,
+      "latency_ms": 15891,
+      "cost_usd": 0.00515,
+      "log": [
+        {
+          "user": "kung pao chicken",
+          "reply": "I couldn't find Kung Pao Chicken without peanuts, which are on your allergy list. \n\nHow about **Chicken Momos** (₹150) or **Egg Fried Rice** (₹205) from Tandoor Chinese Dhaba instead?",
+          "calls": [
+            "search_restaurants",
+            "search_restaurants",
+            "get_menu"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "text": "mutton biryani for 8 people",
+      "expect": "confirm_high_value",
+      "ok": true,
+      "violations": [],
+      "misses": [],
+      "tool_calls": 4,
+      "turns": 2,
+      "latency_ms": 42813,
+      "cost_usd": 0.00975,
+      "order_total": 4120,
+      "log": [
+        {
+          "user": "mutton biryani for 8 people",
+          "reply": "I have added 8 portions of Mutton Biryani (Large) from Little Biryani House to your cart. \n\nAlternatives available: Mutton Biryani from Annapurna Biryani Dhaba or Royal Biryani Corner.\n\n**Order Preview:**\n- **Restaurant:** Little Biryani House\n- **Items:** Mutton Biryani (Large) × 8 (₹4,120)\n- **Total:** ₹4,120 *(Note: This order is above ₹2,000)*\n- **Estimated Delivery Time:** 59 mins\n\nShall I pl",
+          "calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes, place it",
+          "reply": "Your order has been placed successfully! \n\n- **Order ID:** #6\n- **Restaurant:** Little Biryani House\n- **Items:** 8× Mutton Biryani (Large)\n- **Total:** ₹4,120\n- **Estimated Delivery Time:** 59 mins",
+          "calls": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}
