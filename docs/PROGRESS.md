@@ -85,11 +85,16 @@ _Last updated: Tue 23 Dec 2026, ~1 am — README/ARCHITECTURE done, photos live,
 - Profile chip is an editor (diet, allergies, budget, city); single focus outline on input
 - 4 new eval intents from these cases (44 total). Old-code baseline: 22/26 before it was stopped
 
+## 🛟 Free-tier resilience (23 Dec, ~1:30 am)
+- Decision: stays a prototype, no billing. Model chain 3-flash → 3.5-flash-lite → flash-latest (each has its own daily quota); quota-hit model skipped 10 min; low thinking effort
+- Quota exhausted → "Genie is resting" card (resets 1:30 pm IST), not a vague error
+- flash-latest works but took 230–370 s per turn on the free tier at night → last resort only
+
 ## ⏭ Next (Tue 23 → Wed 24)
 1. After quota reset (~1:30 pm IST): re-run the 44-intent eval on the fixed code; update README + repo description with the score
-2. Uptime pinger so Render doesn't sleep during judging
+2. Uptime pinger + CI: written in .github/workflows (local, not pushed: GitHub login lacks the workflow scope; user runs gh auth refresh -s workflow, then push)
 3. Real run from Claude Code / Cursor against /mcp (screenshot for README)
-4. Mobile + accessibility pass
+4. ~~Mobile + accessibility pass~~ done: phone cart sheet (cart/preview/tracking were hidden on phones), aria-live log
 5. Bonus: voice input (and group order / weather suggestion if time)
 6. Decide empty-string allergens ("none declared" vs unknown) and document
 7. Final live checks, submit Wed 24
