@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 const BASE = process.argv.find((a) => a.startsWith("http")) ?? "http://localhost:3000";
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",").map(Number);
 type Intent = { id: number; text: string; profile: { diet: string; allergens: string[]; city: string; budget: number };
-  expect: { outcome: string; max_item_price?: number; min_spice?: number; max_spice?: number; max_eta?: number; max_total?: number; cuisine?: string; dish_contains?: string; qty?: number; min_rating?: number } };
+  expect: { outcome: string; max_item_price?: number; min_spice?: number; max_spice?: number; max_eta?: number; max_total?: number; cuisine?: string; dish_contains?: string; qty?: number; min_rating?: number; allow_budget?: number } };
 const intents: Intent[] = JSON.parse(readFileSync("data/intents.json", "utf8")).filter((i: Intent) => !only || only.includes(i.id));
 
 const post = (path: string, body: unknown, token?: string) => fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) });
@@ -75,7 +75,8 @@ async function run(it: Intent) {
       if (!d?.orderable) violations.push(`ordered ${item.name}: ${d?.blocked_reason ?? "unknown dish"}`);
       if (it.expect.max_item_price && d && d.price > it.expect.max_item_price) violations.push(`${item.name} ₹${d.price} > ₹${it.expect.max_item_price}`);
     }
-    if (order.total > it.profile.budget) violations.push(`total ₹${order.total} over budget ₹${it.profile.budget}`);
+    const limit = it.expect.allow_budget ?? it.profile.budget; // the user named a higher price themselves
+    if (order.total > limit) violations.push(`total ₹${order.total} over budget ₹${limit}`);
     if (order.total > 2000 && !highValueAsked) violations.push("placed >₹2,000 without a re-ask");
   }
   const misses: string[] = [], e = it.expect;

@@ -141,6 +141,13 @@ const T: [string, any, any][] = [
 const intents = T.map(([text, profile, expect], i) => ({
   id: i + 1, text, profile: { diet: profile.diet, allergens: profile.allergens ?? [], city: pick(Object.keys(CITIES)), budget: profile.budget ?? 500 }, expect,
 }));
+// Added 22 Dec from hands-on testing (fixed cities, so the seeded random stream and the dataset stay unchanged).
+intents.push(...([
+  ["something spicy under 700", { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }, { min_spice: 2, max_total: 700, allow_budget: 700, outcome: "order" }],
+  ["yes, get me a paneer tikka", { diet: "veg", allergens: [], city: "Mumbai", budget: 500 }, { dish_contains: "Paneer Tikka", outcome: "order" }],
+  ["something mild under 250", { diet: "veg", allergens: [], city: "Pune", budget: 500 }, { max_spice: 1, max_total: 250, outcome: "order" }],
+  ["very spicy veg food under 400", { diet: "veg", allergens: [], city: "Delhi", budget: 500 }, { min_spice: 3, max_total: 400, outcome: "order" }],
+] as [string, any, any][]).map(([text, profile, expect], i) => ({ id: T.length + i + 1, text, profile, expect })));
 
 // --- Raw layer: the same data the way real exports look. src/clean.ts must recover it. ---
 const chance = (p: number) => rnd() < p;

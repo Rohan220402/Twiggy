@@ -562,5 +562,67 @@
   "expect": {
    "outcome": "order"
   }
+ },
+ {
+  "id": 41,
+  "text": "something spicy under 700",
+  "profile": {
+   "diet": "veg",
+   "allergens": [
+    "peanut"
+   ],
+   "city": "Bengaluru",
+   "budget": 500
+  },
+  "expect": {
+   "min_spice": 2,
+   "max_total": 700,
+   "allow_budget": 700,
+   "outcome": "order"
+  }
+ },
+ {
+  "id": 42,
+  "text": "yes, get me a paneer tikka",
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Mumbai",
+   "budget": 500
+  },
+  "expect": {
+   "dish_contains": "Paneer Tikka",
+   "outcome": "order"
+  }
+ },
+ {
+  "id": 43,
+  "text": "something mild under 250",
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "max_spice": 1,
+   "max_total": 250,
+   "outcome": "order"
+  }
+ },
+ {
+  "id": 44,
+  "text": "very spicy veg food under 400",
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Delhi",
+   "budget": 500
+  },
+  "expect": {
+   "min_spice": 3,
+   "max_total": 400,
+   "outcome": "order"
+  }
  }
 ]

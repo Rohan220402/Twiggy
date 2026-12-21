@@ -73,7 +73,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
       <header className="flex items-center gap-4 px-5 h-14 border-b border-ash shrink-0">
         <a href="/" className="font-display text-xl"><span className="text-saffron italic">Genie</span> <span className="text-muted text-sm font-sans">by Twiggy</span></a>
         <div className="flex-1" />
-        {me && <ProfileChip me={me} />}
+        {me && <ProfileChip me={me} onSaved={(m) => { setMe(m); api<Cart>("/api/cart").then(setCart).catch(() => {}); }} />}
         <button onClick={onSignOut} className="text-muted hover:text-cream p-2 cursor-pointer" aria-label="Sign out" title="Switch profile"><LogOut size={16} /></button>
       </header>
 
@@ -92,7 +92,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
             <div className="flex items-end gap-2 rounded-2xl border border-ash bg-char p-2 focus-within:border-saffron/60 transition-colors">
               <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder="Tell Genie what you're craving…  ( / to focus )"
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-                className="flex-1 resize-none bg-transparent px-3 py-2 outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
+                className="flex-1 resize-none bg-transparent px-3 py-2 outline-none focus-visible:outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
               {busy
                 ? <button type="button" onClick={stop} className="size-10 grid place-items-center rounded-xl bg-ash text-cream cursor-pointer" aria-label="Stop"><Square size={14} /></button>
                 : <button disabled={!input.trim()} className="size-10 grid place-items-center rounded-xl bg-saffron text-ink disabled:opacity-30 cursor-pointer" aria-label="Send"><ArrowUp size={18} /></button>}
@@ -110,11 +110,47 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 
-function ProfileChip({ me }: { me: Me }) {
+const ALLERGENS = ["peanut", "tree_nut", "dairy", "gluten", "egg", "soy", "sesame", "shellfish"];
+const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+
+// Profile = the rules the server enforces. Editable here; saved with PUT /api/me.
+function ProfileChip({ me, onSaved }: { me: Me; onSaved: (m: Me) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(me);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (open) setDraft(me); }, [open, me]);
+  async function save() {
+    setSaving(true);
+    try { onSaved(await api<Me>("/api/me", { method: "PUT", body: JSON.stringify({ diet: draft.diet, allergens: draft.allergens, budget: draft.budget, city: draft.city }) })); setOpen(false); toast.success("Profile saved. Genie will use it from your next message."); }
+    catch (e) { toast.error((e as Error).message); } finally { setSaving(false); }
+  }
+  const pill = (on: boolean) => `rounded-full border px-3 py-1 text-xs cursor-pointer transition-colors ${on ? "border-saffron bg-saffron/15 text-saffron" : "border-ash text-muted hover:text-cream"}`;
   return (
-    <div className="hidden sm:flex items-center gap-2 text-xs font-mono rounded-full border border-ash px-3 py-1.5 text-muted">
-      <ShieldCheck size={13} className="text-cardamom" />
-      <span className="text-cream">{me.diet}</span>·<span>{me.allergens.length ? `no ${me.allergens.join(", ")}` : "no allergens"}</span>·<span className="tnum">{inr(me.budget)}</span>·<span>{me.city}</span>
+    <div className="relative">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} title="Edit profile"
+        className="flex items-center gap-2 text-xs font-mono rounded-full border border-ash px-3 py-1.5 text-muted hover:border-saffron/50 cursor-pointer">
+        <ShieldCheck size={13} className="text-cardamom" />
+        <span className="text-cream">{me.diet}</span><span className="hidden sm:inline">· {me.allergens.length ? `no ${me.allergens.join(", ")}` : "no allergens"} ·</span><span className="tnum">{inr(me.budget)}</span><span className="hidden sm:inline">· {me.city}</span>
+        <ChevronDown size={12} />
+      </button>
+      <AnimatePresence>{open && (
+        <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6 }} transition={spring}
+          className="absolute right-0 top-11 z-40 w-80 rounded-2xl border border-ash bg-char p-5 shadow-2xl space-y-4" role="dialog" aria-label="Edit profile">
+          <p className="text-xs text-muted">The server enforces these on every order, whichever assistant you use.</p>
+          <div><div className="text-xs font-mono text-muted mb-2">DIET</div><div className="flex flex-wrap gap-1.5">
+            {(["veg", "jain", "eggetarian", "nonveg"] as const).map((d) => <button key={d} onClick={() => setDraft({ ...draft, diet: d })} className={pill(draft.diet === d)}>{d}</button>)}</div></div>
+          <div><div className="text-xs font-mono text-muted mb-2">ALLERGIES</div><div className="flex flex-wrap gap-1.5">
+            {ALLERGENS.map((a) => { const on = draft.allergens.includes(a); return <button key={a} onClick={() => setDraft({ ...draft, allergens: on ? draft.allergens.filter((x) => x !== a) : [...draft.allergens, a] })} className={pill(on)}>{a.replace("_", " ")}</button>; })}</div></div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs font-mono text-muted">BUDGET ₹<input type="number" min={50} step={50} value={draft.budget} onChange={(e) => setDraft({ ...draft, budget: Number(e.target.value) })} className="mt-1 w-full rounded-lg bg-ink border border-ash px-3 py-2 text-cream font-sans tnum outline-none focus:border-saffron/60" /></label>
+            <label className="text-xs font-mono text-muted">CITY<select value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} className="mt-1 w-full rounded-lg bg-ink border border-ash px-3 py-2 text-cream font-sans outline-none focus:border-saffron/60">{CITIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+          </div>
+          <div className="flex gap-2">
+            <button disabled={saving || !(draft.budget > 0)} onClick={save} className="flex-1 rounded-xl bg-saffron text-ink font-medium py-2 disabled:opacity-40 cursor-pointer">{saving ? "Saving…" : "Save"}</button>
+            <button onClick={() => setOpen(false)} className="rounded-xl border border-ash px-4 cursor-pointer">Cancel</button>
+          </div>
+        </motion.div>)}
+      </AnimatePresence>
     </div>
   );
 }
@@ -246,7 +282,7 @@ function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | 
           <div className="mt-3 h-1.5 rounded-full bg-ash overflow-hidden" role="meter" aria-valuenow={cart.total} aria-valuemax={cart.budget} aria-label="Budget used">
             <motion.div className={`h-full ${bar}`} animate={{ width: `${pct}%` }} transition={spring} />
           </div>
-          <p className="text-[11px] text-muted mt-1.5 tnum">{inr(cart.total)} of {inr(cart.budget)} budget</p>
+          <p className={`text-[11px] mt-1.5 tnum ${cart.over_budget ? "text-turmeric" : "text-muted"}`}>{cart.over_budget ? `${inr(cart.total - cart.budget)} over your ${inr(cart.budget)} budget: only with your OK` : `${inr(cart.total)} of ${inr(cart.budget)} budget`}</p>
           {cart.warnings.map((w) => <p key={w} className="text-xs text-turmeric mt-2">{w}</p>)}
         </>}
       </div>
