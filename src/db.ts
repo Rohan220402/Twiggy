@@ -9,7 +9,9 @@ export let tx: <T>(fn: (q: Q) => Promise<T>) => Promise<T>; // all-or-nothing
 export async function initDb(url = process.env.DATABASE_URL) {
   if (url) {
     const { default: pg } = await import("pg");
-    const pool = new pg.Pool({ connectionString: url, ssl: url.includes("localhost") ? undefined : { rejectUnauthorized: false } });
+    const local = /localhost|127\.0\.0\.1/.test(url);
+    // TLS with certificate verification for hosted DBs (Neon); sslmode in the URL would override this, so strip it.
+    const pool = new pg.Pool({ connectionString: url.replace(/([?&])sslmode=[^&]*&?/, "$1").replace(/[?&]$/, ""), ssl: local ? undefined : { rejectUnauthorized: true } });
     query = (sql, p) => pool.query(sql, p as any[]);
     tx = async (fn) => {
       const client = await pool.connect();
