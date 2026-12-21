@@ -36,3 +36,5 @@ body::after {
 .perf { background-image: radial-gradient(circle at 8px 0, var(--color-ink) 6px, transparent 6.5px); background-size: 16px 12px; background-repeat: repeat-x; height: 12px; }
 ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: var(--color-ash); border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* One colour grade for every photo: warmer, deeper shadows, a touch desaturated. */
+.graded { filter: sepia(.22) saturate(1.1) contrast(1.08) brightness(.82); }

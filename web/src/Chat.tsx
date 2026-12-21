@@ -6,6 +6,7 @@ import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { ArrowUp, Check, ChevronDown, CircleAlert, LoaderCircle, LogOut, ShieldCheck, Square, ShoppingBag, Bike, ChefHat, Package, Home, Receipt } from "lucide-react";
 import { api, getToken, inr, type Cart, type Me, type Order } from "./api";
+import { PHOTOS, img } from "./photos";
 
 type Meta = { latency_ms: number; input_tokens: number; output_tokens: number; cost_usd: number };
 type Msg = UIMessage<Meta>;
@@ -260,6 +261,13 @@ function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | 
   const bar = cart.total > cart.budget ? "bg-chili" : pct > 80 ? "bg-turmeric" : "bg-saffron";
   return (
     <motion.section layout transition={spring} className="rounded-2xl border border-ash bg-char overflow-hidden">
+      <AnimatePresence>{cart.restaurant && PHOTOS[cart.restaurant.cuisine] && (
+        <motion.div key={cart.restaurant.cuisine} initial={{ height: 0, opacity: 0 }} animate={{ height: 112, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="relative overflow-hidden">
+          <img src={img(PHOTOS[cart.restaurant.cuisine], 760, 224)} alt={`${cart.restaurant.cuisine} dish`} className="graded absolute inset-0 w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-char to-transparent" />
+          <span className="absolute top-3 right-3 font-mono text-[10px] uppercase tracking-widest rounded-full bg-ink/70 px-2 py-1 text-cream/80">{cart.restaurant.cuisine}</span>
+        </motion.div>)}
+      </AnimatePresence>
       <div className="p-5">
         <div className="flex items-center gap-2 text-muted text-xs font-mono uppercase tracking-widest">{preview ? <Receipt size={13} /> : <ShoppingBag size={13} />}{preview ? "Order preview" : "Your cart"}</div>
         {cart.restaurant && <h3 className="font-display text-2xl mt-2">{cart.restaurant.name}</h3>}

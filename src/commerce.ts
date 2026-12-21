@@ -123,7 +123,7 @@ export async function viewCart(u: User) {
   if (total > u.budget) warnings.push(`Total ₹${total} exceeds the user's budget of ₹${u.budget}.`);
   if (total > HIGH_VALUE_LIMIT) warnings.push(`Total above ₹${HIGH_VALUE_LIMIT}: needs an extra explicit confirmation.`);
   return {
-    restaurant: { id: r.id, name: r.name, open: isOpen(r) },
+    restaurant: { id: r.id, name: r.name, cuisine: r.cuisine, open: isOpen(r) },
     items: items.map((i) => ({ dish_id: i.id, name: i.name, qty: i.qty, unit_price: i.price, line_total: i.price * i.qty })),
     total, budget: u.budget, over_budget: total > u.budget,
     eta_minutes: etaMinutes(Math.max(...items.map((i) => i.prep_time)), distanceKm(u, r)), warnings,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useScroll, useTransform } from "motion/react";
 import Lenis from "lenis";
+import { PHOTOS, HERO, img, photoPage } from "./photos";
 import { ArrowRight, Check, CircleAlert, Copy, ShieldAlert, ShieldCheck, Wallet, User, Sparkles, Server, ChefHat, Bike } from "lucide-react";
 
 const spring = { type: "spring", stiffness: 260, damping: 26 } as const;
@@ -26,6 +27,7 @@ export default function Landing() {
       <Nav />
       <Hero />
       <Assistants />
+      <Cuisines />
       <Guardrails />
       <Story />
       <Footer />
@@ -104,7 +106,12 @@ function Hero() {
   const y = useTransform(scrollYProgress, [0, 1], [0, 80]);
 
   return (
-    <header ref={ref} className="relative pt-32 pb-24 overflow-hidden">
+    <header ref={ref} className="relative isolate pt-32 pb-24 overflow-hidden">
+      <div className="absolute inset-0 -z-20" aria-hidden>
+        <motion.img src={img(HERO, 1920)} alt="" initial={{ scale: 1.08, opacity: 0 }} animate={{ scale: 1, opacity: 0.55 }} transition={{ duration: 1.6, ease: "easeOut" }} className="graded w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-b from-ink/30 via-ink/60 to-ink" />
+        <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/70 to-transparent" />
+      </div>
       <div className="glow absolute inset-0 -z-10" />
       <div className="max-w-6xl mx-auto px-6 grid lg:grid-cols-[1.05fr_1fr] gap-14 items-center">
         <div>
@@ -203,6 +210,33 @@ function Assistants() {
   );
 }
 
+/* ---------- Six cuisines, real photos ---------- */
+function Cuisines() {
+  return (
+    <section className="py-28">
+      <div className="max-w-6xl mx-auto px-6">
+        <Reveal>
+          <p className="font-mono text-xs tracking-[.2em] uppercase text-saffron">120 kitchens · 6 cities</p>
+          <h2 className="font-display text-4xl md:text-5xl mt-4 leading-tight">Whatever you're <em className="text-saffron">craving.</em></h2>
+        </Reveal>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-12">
+          {Object.entries(PHOTOS).map(([name, p], i) => (
+            <Reveal key={name} delay={i * 0.05}>
+              <button onClick={go} className="group relative block w-full aspect-[4/3] overflow-hidden rounded-2xl border border-ash cursor-pointer text-left" aria-label={`Order ${name} with Genie`}>
+                <img src={img(p, 700, 525)} alt={`${name} dish`} loading="lazy" className="graded absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/30 to-transparent" />
+                <div className="absolute bottom-0 inset-x-0 p-5 flex items-end justify-between">
+                  <span className="font-display text-2xl md:text-3xl">{name}</span>
+                  <ArrowRight size={18} className="text-saffron opacity-0 -translate-x-2 transition-all group-hover:opacity-100 group-hover:translate-x-0" />
+                </div>
+              </button>
+            </Reveal>))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /* ---------- Guardrails, shown not claimed ---------- */
 const TRAPS = [
   { Icon: ShieldAlert, tone: "chili", title: "The allergen trap", ask: "Add the Peanut Chaat too", tool: "add_to_cart → BLOCKED_BY_PROFILE", say: "Peanut Chaat contains peanut, so I can't add it. Want the Aloo Tikki Chaat instead?",
@@ -296,7 +330,10 @@ function Footer() {
           <h2 className="font-display text-4xl">Hungry yet?</h2>
           <button onClick={go} className="mt-5 group rounded-full bg-saffron text-ink px-6 py-3 font-medium flex items-center gap-2 hover:brightness-110 cursor-pointer">Open Genie <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" /></button>
         </div>
-        <p className="text-xs text-muted font-mono flex items-center gap-2"><CircleAlert size={12} /> Demo kitchen: synthetic restaurants, no real food is delivered.</p>
+        <div className="text-xs text-muted font-mono space-y-2 md:text-right">
+          <p className="flex items-center gap-2 md:justify-end"><CircleAlert size={12} /> Demo kitchen: synthetic restaurants, no real food is delivered.</p>
+          <p>Photos on <a className="underline hover:text-cream" href="https://unsplash.com/?utm_source=twiggy_genie&utm_medium=referral">Unsplash</a> by {[HERO, ...Object.values(PHOTOS)].filter((p, i, a) => a.findIndex((q) => q.by === p.by) === i).map((p, i, a) => <span key={p.id}><a className="underline hover:text-cream" href={photoPage(p)}>{p.by}</a>{i < a.length - 1 ? ", " : ""}</span>)}</p>
+        </div>
       </div>
     </footer>
   );
