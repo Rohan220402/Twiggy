@@ -13,7 +13,7 @@ so the same 8 tools (and the same safety rules) work from our web app, Claude, C
 ![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-F2A93B)
 ![Gemini](https://img.shields.io/badge/Gemini-3_Flash-8E75B2?logo=googlegemini&logoColor=white)
 ![Postgres](https://img.shields.io/badge/Postgres-Neon-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-26_passing-8DB87A)
+[![CI](https://github.com/Rohan220402/Twiggy/actions/workflows/ci.yml/badge.svg)](https://github.com/Rohan220402/Twiggy/actions/workflows/ci.yml)
 
 </div>
 

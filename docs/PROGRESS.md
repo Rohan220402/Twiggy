@@ -92,7 +92,7 @@ _Last updated: Tue 23 Dec 2026, ~1 am — README/ARCHITECTURE done, photos live,
 
 ## ⏭ Next (Tue 23 → Wed 24)
 1. After quota reset (~1:30 pm IST): re-run the 44-intent eval on the fixed code; update README + repo description with the score
-2. Uptime pinger + CI: written in .github/workflows (local, not pushed: GitHub login lacks the workflow scope; user runs gh auth refresh -s workflow, then push)
+2. ~~Uptime pinger + CI~~ done: keepalive every 10 min + CI on every push, both green (23 Dec)
 3. Real run from Claude Code / Cursor against /mcp (screenshot for README)
 4. ~~Mobile + accessibility pass~~ done: phone cart sheet (cart/preview/tracking were hidden on phones), aria-live log
 5. Bonus: voice input (and group order / weather suggestion if time)
