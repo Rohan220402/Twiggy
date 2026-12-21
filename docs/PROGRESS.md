@@ -3,7 +3,7 @@
 Single source of truth for what is built, what is next, and what is still missing. Updated at the end of every work session.
 Submit: **Wed 24 Dec 2026**. Plan: [GENIE_PLAN.md](GENIE_PLAN.md). Live: https://twiggy-m5b5.onrender.com (`/mcp`, `/health`).
 
-_Last updated: Mon 22 Dec 2026 — Genie agent + chat app built and deployed._
+_Last updated: Mon 22 Dec 2026 — landing page built and deployed._
 
 ## Scorecard vs brief
 
@@ -59,7 +59,7 @@ _Last updated: Mon 22 Dec 2026 — Genie agent + chat app built and deployed._
 - [x] Chat app: streaming, tool-call receipts, cart panel, preview ticket with Confirm/Change; tracking card (polls 4s until SSE), per-turn latency/tokens/cost, / and Esc shortcuts
 
 **Tue 23**
-- [ ] Landing: loader, hero replay, works-in-any-assistant strip, guardrail cards, scroll story
+- [x] Landing: loader, hero replay, works-in-any-assistant strip, guardrail cards, scroll story, city marquee (/ = landing, /chat = app)
 - [ ] Live tracking over SSE (G3), preference memory "your usual" (G2)
 - [ ] Eval script (25+ intents): task success, constraint violations, avg tool calls, latency, cost → README
 - [ ] Fix eval failures; write up one failure + change for the walkthrough

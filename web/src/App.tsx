@@ -4,6 +4,7 @@ import { Toaster, toast } from "sonner";
 import { ArrowRight, Leaf, Egg, Drumstick, Sprout } from "lucide-react";
 import { getToken, setToken, type Diet } from "./api";
 import Chat from "./Chat";
+import Landing from "./Landing";
 
 const PERSONAS: { label: string; blurb: string; diet: Diet; allergens: string[]; budget: number; city: string; Icon: typeof Leaf }[] = [
   { label: "Priya", blurb: "Veg · peanut allergy · ₹500", diet: "veg", allergens: ["peanut"], budget: 500, city: "Bengaluru", Icon: Leaf },
@@ -18,7 +19,7 @@ export default function App() {
   return (
     <>
       <Toaster theme="dark" position="bottom-center" toastOptions={{ className: "!bg-char !border-ash !text-cream !font-sans" }} />
-      {token ? <Chat onSignOut={signOut} /> : <Onboarding onToken={(t) => { setToken(t); setTok(t); }} />}
+      {location.pathname === "/" ? <Landing /> : token ? <Chat onSignOut={signOut} /> : <Onboarding onToken={(t) => { setToken(t); setTok(t); }} />}
     </>
   );
 }
