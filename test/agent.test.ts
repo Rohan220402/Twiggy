@@ -26,3 +26,21 @@ test("consent is tied to a preview shown in an earlier message", () => {
   assert.ok(consentError([user("biryani x8"), previewMsg("X"), user("yes")], { confirmation_id: "X", confirm_high_value: true }));
   assert.equal(consentError([user("biryani x8"), previewMsg("X"), user("yes"), user("yes, confirm")], { confirmation_id: "X", confirm_high_value: true }), null);
 });
+
+import { budgetConsent, spiceFor } from "../src/agent.js";
+const asst = (t: string) => ({ id: "x" + t, role: "assistant" as const, parts: [{ type: "text" as const, text: t }] });
+test("over-budget only with the user's own words", () => {
+  assert.equal(budgetConsent([user("something spicy under 700")], 500), 700);
+  assert.equal(budgetConsent([user("kuch spicy 700 ke andar")], 500), 700);
+  assert.equal(budgetConsent([user("something under 300")], 500), null); // below budget: no override needed
+  assert.equal(budgetConsent([user("6 pizzas"), asst("That's ₹2,190, over your ₹1,000 budget. Go ahead?"), user("you pick whatever fits best")], 1000), null); // eval #11
+  assert.equal(budgetConsent([user("6 pizzas"), asst("That's ₹2,190, over your ₹1,000 budget. Go ahead?"), user("yes")], 1000), Infinity);
+});
+test("spice words become filters", () => {
+  assert.deepEqual(spiceFor("something spicy under 700"), { min_spice: 2 });
+  assert.deepEqual(spiceFor("very spicy chicken"), { min_spice: 3 });
+  assert.deepEqual(spiceFor("mild chinese"), { max_spice: 1 });
+  assert.deepEqual(spiceFor("not spicy please"), { max_spice: 1 });
+  assert.deepEqual(spiceFor("kuch teekha"), { min_spice: 2 });
+  assert.deepEqual(spiceFor("biryani"), {});
+});

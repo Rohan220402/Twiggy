@@ -67,6 +67,28 @@ async function usualFor(u: User) {
     past.map((o) => `- ${o.restaurant_name} (restaurant_id ${o.restaurant_id}): ${o.items.map((i: { qty: number; name: string; dish_id: number }) => `${i.qty}x ${i.name} (dish_id ${i.dish_id})`).join(", ")}, ₹${o.total}`).join("\n");
 }
 
+// Over-budget is the user's call, never the model's (eval #11: the model treated "you pick" as permission and placed ₹2,190 on a ₹1,000 budget).
+// Allowed only if the user's own words name a price above their budget ("under 700" = this order may go to ₹700), or the
+// previous assistant message raised the budget and the user answered with an explicit yes.
+export function budgetConsent(msgs: UIMessage[], budget: number): number | null {
+  const users = msgs.filter((m) => m.role === "user").map(textOf);
+  const named = Math.max(0, ...users.flatMap((t) => [...t.replace(/,/g, "").matchAll(/(?:₹|rs\.?\s*|under\s+|upto\s+|up to\s+|within\s+|budget\s+(?:is\s+)?)(\d{2,6})|(\d{2,6})\s*(?:ke andar|tak|rupees|rs\b)/gi)].map((m) => Number(m[1] ?? m[2]))));
+  if (named > budget) return named;
+  const last = msgs[msgs.length - 1], prev = msgs[msgs.length - 2];
+  if (last?.role === "user" && isExplicitYes(textOf(last)) && prev?.role === "assistant" && /budget/i.test(textOf(prev))) return Infinity;
+  return null;
+}
+
+// "spicy" must become a spice filter even when the model forgets (seen on flash-lite: max_spice=3, which filters nothing).
+export function spiceFor(text: string): { min_spice?: number; max_spice?: number } {
+  if (/\b(not|no|less|kam)\s+(spicy|teekha|tikha)|\bmild\b|\bbland\b|\bfeeka\b/i.test(text)) return { max_spice: 1 };
+  if (/\b(extra|very|super|bahut|bohot|really)\s+(spicy|teekha|tikha|hot)\b|\bfiery\b/i.test(text)) return { min_spice: 3 };
+  if (/\b(spicy|teekha|tikha|teekhi|tikhi)\b/i.test(text)) return { min_spice: 2 };
+  return {};
+}
+
+const blocked = (error: string, message: string) => Promise.resolve({ isError: true, content: [{ type: "text", text: JSON.stringify({ error, message: `Blocked by Genie: ${message}` }) }] });
+
 export async function chatHandler(req: Request, res: Response, user: User, token: string) {
   const { messages } = req.body as { messages: UIMessage[] };
   if (!Array.isArray(messages) || messages.length === 0) return res.status(400).json({ error: "VALIDATION", message: "messages required" });
@@ -78,8 +100,18 @@ export async function chatHandler(req: Request, res: Response, user: User, token
   const place = tools.place_order;
   if (place) tools.place_order = { ...place, execute: (args: any, o: any) => {
     const why = consentError(messages, args);
-    return why ? Promise.resolve({ isError: true, content: [{ type: "text", text: JSON.stringify({ error: "NEEDS_EXPLICIT_YES", message: `Blocked by Genie: ${why}` }) }] }) : place.execute!(args, o);
+    return why ? blocked("NEEDS_EXPLICIT_YES", why) : place.execute!(args, o);
   } };
+  const search = tools.search_restaurants;
+  if (search) tools.search_restaurants = { ...search, execute: (args: any, o: any) => {
+    const want = spiceFor(textOf(messages[messages.length - 1]));
+    return search.execute!({ ...args, ...(args.min_spice == null && want.min_spice != null && { min_spice: want.min_spice }), ...(args.max_spice == null || args.max_spice >= 3) && want.max_spice != null ? { max_spice: want.max_spice } : {} }, o);
+  } };
+  const preview = tools.preview_order;
+  if (preview) tools.preview_order = { ...preview, execute: (args: any, o: any) =>
+    args.allow_over_budget && budgetConsent(messages, user.budget) == null
+      ? blocked("NEEDS_BUDGET_OK", `The user hasn't agreed to go over their ₹${user.budget} budget. Tell them the total and ask, or pick something cheaper.`)
+      : preview.execute!(args, o) };
 
   const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   const result = streamText({
