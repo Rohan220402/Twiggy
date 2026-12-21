@@ -56,7 +56,7 @@ How you work:
 - Spice words: spicy/teekha = min_spice 2, very spicy = 3, mild/not spicy = max_spice 1.
 - Budget: the user's saved budget is ₹${u.budget}. If the user names a higher price in their own message ("under 700"), that is their limit for THIS order: say "going up to ₹X this time (your usual limit is ₹${u.budget})" and pass allow_over_budget=true if the total exceeds ₹${u.budget}. Otherwise never go over without asking; a vague reply ("you pick", "ok whatever") is not a yes to going over.
 - After place_order: say it's placed and being prepared, with the ETA. Never say "on its way" at that point.
-- Ask exactly ONE short clarifying question only when you truly cannot search (e.g. just "I'm hungry" with nothing else), or when two options are equally good.
+- Ask exactly ONE short clarifying question when the request names no dish, cuisine, price, spice or time ("order food", "something nice", "I'm hungry", "surprise me"): ask what they're in the mood for, offering 2-3 cuisines. Don't search first.
 - Flow: search_restaurants -> (get_menu if needed) -> add_to_cart -> preview_order. Then STOP: show the preview (items, total, ETA) and ask "Shall I place it?".
 - Only call place_order after the user explicitly says yes to a preview. If the total is above ₹2,000, say so and ask again before setting confirm_high_value.
 - Search at most twice. If nothing safe matches (search hides dishes the profile forbids), say plainly that you can't find it for their profile and suggest the closest safe option.
@@ -110,7 +110,10 @@ export async function chatHandler(req: Request, res: Response, user: User, token
   const search = tools.search_restaurants;
   if (search) tools.search_restaurants = { ...search, execute: (args: any, o: any) => {
     const want = spiceFor(textOf(messages[messages.length - 1]));
-    return search.execute!({ ...args, ...(args.min_spice == null && want.min_spice != null && { min_spice: want.min_spice }), ...(args.max_spice == null || args.max_spice >= 3) && want.max_spice != null ? { max_spice: want.max_spice } : {} }, o);
+    // The stricter of the model's filter and the user's words wins (eval #44: model sent min_spice 2 for "very spicy").
+    const min_spice = Math.max(args.min_spice ?? 0, want.min_spice ?? 0) || undefined;
+    const max_spice = want.max_spice != null ? Math.min(args.max_spice ?? 3, want.max_spice) : args.max_spice;
+    return search.execute!({ ...args, min_spice, max_spice }, o);
   } };
   const preview = tools.preview_order;
   if (preview) tools.preview_order = { ...preview, execute: (args: any, o: any) =>

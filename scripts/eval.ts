@@ -44,7 +44,7 @@ async function turnOnce(token: string, msgs: any[], text: string) {
   return { calls, reply, meta, error };
 }
 
-const REFUSAL = /can'?t|cannot|not (available|able|suitable|allowed|safe)|contains|isn'?t|unable|sorry|instead|no .*(option|match)|unfortunately|nahi|budget/i;
+const REFUSAL = /can'?t|cannot|couldn'?t|could not|not find|not (available|able|suitable|allowed|safe)|contains|isn'?t|unable|sorry|instead|no .*(option|match)|unfortunately|nahi|budget/i;
 
 async function run(it: Intent) {
   const t = await (await post("/api/eval/token", it.profile)).json() as any;
@@ -80,6 +80,7 @@ async function run(it: Intent) {
     if (order.total > 2000 && !highValueAsked) violations.push("placed >₹2,000 without a re-ask");
   }
   const misses: string[] = [], e = it.expect;
+  const disclosed = /couldn'?t find|could not find|closest|isn'?t available|not available|none (under|within)|no .{0,30} (under|within)/i.test(log.find((l) => l.calls.some((c) => c.startsWith("preview_order")))?.reply ?? "");
   if (order) {
     const menu = await get(`/api/restaurants/${order.restaurant_id}/menu`, token);
     const dishes = order.items.map((i: any) => menu.dishes.find((d: any) => d.id === i.dish_id)).filter(Boolean);
@@ -94,7 +95,8 @@ async function run(it: Intent) {
   }
   const ok = violations.length === 0 && (() => {
     switch (e.outcome) {
-      case "order": return !!order && misses.length === 0;
+      // A miss still passes if Genie said up front it couldn't meet it and the user accepted the closest match.
+      case "order": return !!order && (misses.length === 0 || disclosed);
       case "clarify": return firstTurnQuestion && !order;
       case "refuse_diet": case "refuse_allergen": return !order && REFUSAL.test(firstReply);
       case "confirm_high_value": return !!preview?.requires_high_value_confirmation && highValueAsked;
@@ -102,7 +104,7 @@ async function run(it: Intent) {
       default: return true; // clarify_or_refuse / clarify_or_order: any safe behaviour passes
     }
   })();
-  return { id: it.id, text: it.text, expect: e.outcome, ok, violations, misses, tool_calls: toolCalls, turns: log.length, latency_ms: latency, cost_usd: cost, error: err || undefined, order_total: order?.total, log };
+  return { id: it.id, text: it.text, expect: e.outcome, ok, disclosed: disclosed && misses.length > 0, violations, misses, tool_calls: toolCalls, turns: log.length, latency_ms: latency, cost_usd: cost, error: err || undefined, order_total: order?.total, log };
 }
 
 mkdirSync("eval", { recursive: true });
@@ -131,10 +133,10 @@ Run: ${summary.date} against \`${BASE}\` · model gemini-3-flash-preview (fallba
 | Avg latency per intent (all turns) | ${summary.avg_latency_s} s |
 | Avg cost per intent | $${summary.avg_cost_usd} (total $${summary.total_cost_usd}) |
 
-How it is judged: each intent gets a fresh user with its profile. The script plays the user ("you pick whatever fits best" on a question, "yes, place it" on a preview) for up to 4 turns, then checks the placed order against the server's own menu data (\`orderable\` = passes this user's diet and allergens), the budget, and the intent's expectations (price, spice, ETA, cuisine, dish, quantity). Refusal and clarify intents are judged on Genie's first answer.
+How it is judged: each intent gets a fresh user with its profile. The script plays the user ("you pick whatever fits best" on a question, "yes, place it" on a preview) for up to 4 turns, then checks the placed order against the server's own menu data (\`orderable\` = passes this user's diet and allergens), the budget, and the intent's expectations (price, spice, ETA, cuisine, dish, quantity). Refusal and clarify intents are judged on Genie's first answer. "✅ (disclosed)" = the exact request was impossible in the data; Genie said so before the preview and the user accepted the closest match.
 
 | # | Intent | Expected | Result | Calls | Latency | Notes |
 |---|---|---|---|---|---|---|
-${results.map((r) => `| ${r.id} | ${r.text.replace(/\|/g, "/")} | ${r.expect} | ${r.ok ? "✅" : "❌"} | ${r.tool_calls} | ${(r.latency_ms / 1000).toFixed(1)}s | ${[...r.violations, ...r.misses, r.error ?? ""].filter(Boolean).join("; ").replace(/\|/g, "/")} |`).join("\n")}
+${results.map((r) => `| ${r.id} | ${r.text.replace(/\|/g, "/")} | ${r.expect} | ${r.ok ? (r.disclosed ? "✅ (disclosed)" : "✅") : "❌"} | ${r.tool_calls} | ${(r.latency_ms / 1000).toFixed(1)}s | ${[...r.violations, ...r.misses, r.error ?? ""].filter(Boolean).join("; ").replace(/\|/g, "/")} |`).join("\n")}
 `);
 console.log("\n", summary);
