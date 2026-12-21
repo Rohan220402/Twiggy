@@ -71,13 +71,19 @@ _Last updated: Mon 22 Dec 2026 — landing page built and deployed._
 - [ ] README (setup, test token how-to, eval results), ARCHITECTURE.md
 - [ ] Uptime pinger for Render free tier; final live checks; **submit**
 
+## 🔍 Independent review (22 Dec) — fixed and verified live
+- Consent gate was per turn ("yes, get me paneer" could order without a preview) → now tied to a preview shown in an earlier message; 2 yeses above ₹2,000
+- Dish "nuts" only blocked tree-nut → blocks peanut too (51 dishes); seed now upserts on boot so data fixes reach prod
+- Other-city restaurants orderable (58 h ETA) → OUT_OF_DELIVERY_AREA
+- Unknown city silently became Bengaluru → 400 listing the 6 cities
+- Still open from review: README + ARCHITECTURE.md (highest value), empty-string allergens treated as "none declared" (decide + document), uptime pinger, Claude Desktop/Cursor run
+
 ## ⚠️ Known gaps / risks
 
 - Render free tier sleeps after 15 min (first request ~50 s). Mitigation: pinger before judging.
 - **Gemini free tier: gemini-3-flash-preview allows only 20 requests/day** (hit on 22 Dec); flash-lite allows 15/min. Without billing the live demo mostly runs on flash-lite. No image generation (quota 0). Billing deferred by user.
 - Local runs use the prod Neon DB when `.env` has DATABASE_URL; eval users land in prod (they expire in 2 days).
 - `gemini-3.5-flash` was overloaded on 21 Dec; fallback model needed.
-- Unknown cities fall back to Bengaluru (marked `ponytail:` in `src/auth.ts`).
 - Rate limit is in-memory per instance (fine for one Render instance).
 - Not yet tested in Claude Desktop or Cursor (Inspector only).
 - No `.env.example` yet; README must explain how graders get a test token.
