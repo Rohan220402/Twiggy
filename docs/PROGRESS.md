@@ -3,7 +3,7 @@
 Single source of truth for what is built, what is next, and what is still missing. Updated at the end of every work session.
 Submit: **Wed 24 Dec 2026**. Plan: [GENIE_PLAN.md](GENIE_PLAN.md). Live: https://twiggy-m5b5.onrender.com (`/mcp`, `/health`).
 
-_Last updated: Tue 23 Dec 2026, ~1 am — README/ARCHITECTURE done, photos live, eval 39/44 (0 violations) recorded. Gemini daily quota exhausted on BOTH models until ~1:30 pm IST._
+_Last updated: Tue 23 Dec 2026, ~1:15 am — keepalive + CI live; plan for Tue/Wed below._
 
 ## Scorecard vs brief
 
@@ -90,14 +90,21 @@ _Last updated: Tue 23 Dec 2026, ~1 am — README/ARCHITECTURE done, photos live,
 - Quota exhausted → "Genie is resting" card (resets 1:30 pm IST), not a vague error
 - flash-latest works but took 230–370 s per turn on the free tier at night → last resort only
 
-## ⏭ Next (Tue 23 → Wed 24)
-1. After quota reset (~1:30 pm IST): re-run the 44-intent eval on the fixed code; update README + repo description with the score
-2. ~~Uptime pinger + CI~~ done: keepalive every 10 min + CI on every push, both green (23 Dec)
-3. Real run from Claude Code / Cursor against /mcp (screenshot for README)
-4. ~~Mobile + accessibility pass~~ done: phone cart sheet (cart/preview/tracking were hidden on phones), aria-live log
-5. Bonus: voice input (and group order / weather suggestion if time)
-6. Decide empty-string allergens ("none declared" vs unknown) and document
-7. Final live checks, submit Wed 24
+## ⏭ Plan (we're ahead of schedule)
+
+**Tue 23 — after the Gemini quota resets (~1:30 pm IST)**
+1. Re-run the 44-intent eval on the fixed code → README, EVAL.md, repo description with the score
+2. Real run from Claude Code against /mcp with an eval token → screenshot in README ("works in any assistant")
+3. Bonus: voice input with the browser's built-in speech recognition (en-IN / hi-IN, no extra API or quota)
+4. Bonus: time + weather suggestions (time of day from the clock, weather from Open-Meteo, free, no key): "rainy evening → pakoda and chai"
+5. Bonus: group order ("lunch for 4: 2 veg, 1 Jain, 1 non-veg") — every person's diet checked, one cart, split shown
+
+**Wed 24 — polish and submit**
+6. Demo GIF for the README (order flow + a guardrail trap)
+7. Walkthrough prep doc: the 3 interview answers + 2-minute demo script
+8. Decide empty-string allergens ("none declared" vs unknown), document it
+9. Final live checks (grader-style MCP probe, every trap), submit
+
 
 ## ⚠️ Known gaps / risks
 
