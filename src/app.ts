@@ -1,0 +1,103 @@
+import express, { type Request, type Response, type NextFunction } from "express";
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import * as auth from "./auth.js";
+import * as c from "./commerce.js";
+import { mcpHandler } from "./mcp.js";
+
+type AuthedReq = Request & { user: auth.User };
+const bearer = (req: Request) => req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
+
+export async function requireUser(req: Request, res: Response, next: NextFunction) {
+  const user = await auth.userFromToken(bearer(req));
+  if (!user) return res.status(401).json({ error: "UNAUTHORIZED", message: "Missing or invalid bearer token" });
+  (req as AuthedReq).user = user;
+  next();
+}
+
+// Wraps a handler: zod errors -> 400, AppError -> its status, anything else -> 500 without leaking internals.
+const h = (fn: (req: AuthedReq, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
+  try {
+    const out = await fn(req as AuthedReq, res);
+    if (!res.headersSent) res.json(out);
+  } catch (e) {
+    if (e instanceof z.ZodError) return res.status(400).json({ error: "VALIDATION", issues: e.issues });
+    if (e instanceof c.AppError) return res.status(e.status).json({ error: e.code, message: e.message });
+    if ((e as any)?.code === "23505") return res.status(409).json({ error: "CONFLICT", message: "Already exists" });
+    console.error(e);
+    res.status(500).json({ error: "INTERNAL" });
+  }
+};
+
+const int = z.coerce.number().int();
+const SearchQ = z.object({
+  query: z.string().max(100).optional(), city: z.string().max(50).optional(), cuisine: z.string().max(50).optional(),
+  veg_only: z.enum(["true", "false"]).transform((v) => v === "true").optional(), max_price: int.positive().optional(),
+  min_rating: z.coerce.number().min(0).max(5).optional(), max_eta_minutes: int.positive().optional(),
+  min_spice: int.min(0).max(3).optional(), max_spice: int.min(0).max(3).optional(), limit: int.min(1).max(25).optional(),
+});
+
+// ponytail: in-memory fixed window per IP; fine for one instance, move to Redis/DB if we scale out.
+function rateLimit(max: number, windowMs = 60_000) {
+  const hits = new Map<string, { n: number; reset: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now(), key = req.ip ?? "?";
+    const h = hits.get(key);
+    if (!h || h.reset < now) hits.set(key, { n: 1, reset: now + windowMs });
+    else if (++h.n > max) return res.status(429).json({ error: "RATE_LIMITED", message: "Too many requests, retry in a minute" });
+    next();
+  };
+}
+
+export function createApp() {
+  const app = express();
+  app.set("trust proxy", 1); // real client IP behind Render's proxy
+  app.use(express.json({ limit: "100kb" }));
+  app.get("/health", (_req, res) => res.json({ ok: true }));
+  app.all("/mcp", (req, res) => mcpHandler(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.status(500).end(); }));
+
+  app.use(["/api/auth", "/api/eval"], rateLimit(60));
+  app.post("/api/auth/signup", h(async (req, res) => {
+    const id = await auth.createUser(auth.Signup.parse(req.body));
+    res.status(201).json({ token: await auth.issueToken(id) });
+  }));
+  app.post("/api/auth/login", h(async (req, res) => {
+    const { email, password } = z.object({ email: z.string(), password: z.string() }).parse(req.body);
+    const token = await auth.login(email, password);
+    if (!token) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
+    return { token };
+  }));
+
+  // Required contract: fresh user with the given profile, token usable as the MCP bearer token.
+  app.post("/api/eval/token", h(async (req) => {
+    const p = z.object({
+      diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).max(20).default([]),
+      city: z.string().max(50).optional(), budget: z.number().int().positive().default(500),
+    }).parse(req.body);
+    const id = await auth.createUser({ ...p, email: `eval-${randomBytes(6).toString("hex")}@eval.twiggy.local`, password: randomBytes(18).toString("base64url"), name: "Eval User" });
+    return { token: await auth.issueToken(id, 2) };
+  }));
+
+  app.use("/api", requireUser);
+  app.get("/api/me", h(async (req) => auth.publicUser(req.user)));
+  app.put("/api/me", h(async (req) => {
+    await auth.updateProfile(req.user.id, auth.Profile.parse(req.body));
+    return auth.publicUser((await auth.userFromToken(bearer(req)))!);
+  }));
+  app.get("/api/restaurants", h(async (req) => c.searchRestaurants(req.user, SearchQ.parse(req.query))));
+  app.get("/api/restaurants/:id/menu", h(async (req) => c.getMenu(req.user, int.parse(req.params.id))));
+  app.get("/api/cart", h(async (req) => c.viewCart(req.user)));
+  app.post("/api/cart/items", h(async (req) => {
+    const b = z.object({ dish_id: z.number().int(), quantity: z.number().int().min(0).max(50), replace_cart: z.boolean().default(false) }).parse(req.body);
+    return c.addToCart(req.user, b.dish_id, b.quantity, b.replace_cart);
+  }));
+  app.post("/api/orders/preview", h(async (req) => c.previewOrder(req.user, z.object({ allow_over_budget: z.boolean().default(false) }).parse(req.body ?? {}).allow_over_budget)));
+  app.post("/api/orders", h(async (req) => {
+    const b = z.object({ confirmation_id: z.string().uuid(), confirm_high_value: z.boolean().default(false) }).parse(req.body);
+    return c.placeOrder(req.user, b.confirmation_id, b.confirm_high_value);
+  }));
+  app.get("/api/orders", h(async (req) => c.listOrders(req.user)));
+  app.get("/api/orders/:id", h(async (req) => c.trackOrder(req.user, int.parse(req.params.id))));
+  app.post("/api/orders/:id/cancel", h(async (req) => c.cancelOrder(req.user, int.parse(req.params.id))));
+  return app;
+}

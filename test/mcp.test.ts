@@ -1,0 +1,80 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import type { Server } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { initDb, query } from "../src/db.js";
+import { createApp } from "../src/app.js";
+
+let server: Server, base = "";
+before(async () => {
+  await initDb("");
+  server = createApp().listen(0);
+  base = `http://localhost:${(server.address() as any).port}`;
+});
+after(() => server.close());
+
+async function connect(profile: object) {
+  const { token } = await (await fetch(`${base}/api/eval/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(profile) })).json() as any;
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  // The SDK client validates structuredContent against each tool's outputSchema.
+  const call = async (name: string, args: object = {}) => {
+    const r: any = await client.callTool({ name, arguments: args as any });
+    return { isError: !!r.isError, data: r.structuredContent ?? JSON.parse(r.content[0].text) };
+  };
+  return { client, call };
+}
+
+test("rejects missing/invalid bearer token", async () => {
+  const r = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+  assert.equal(r.status, 401);
+  assert.match(r.headers.get("www-authenticate") ?? "", /Bearer/);
+});
+
+test("exposes the 8 required tools with input and output schemas", async () => {
+  const { client } = await connect({ diet: "veg" });
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name).sort(),
+    ["add_to_cart", "cancel_order", "get_menu", "place_order", "preview_order", "search_restaurants", "track_order", "view_cart"]);
+  for (const t of tools) assert.ok(t.inputSchema && t.outputSchema, `${t.name} schemas`);
+  await client.close();
+});
+
+test("end-to-end order over MCP with guardrails", async () => {
+  const { client, call } = await connect({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 1000 });
+  const s = await call("search_restaurants", { max_price: 300, min_spice: 2, max_eta_minutes: 45 });
+  assert.ok(!s.isError && s.data.results.length > 0);
+  const dish = s.data.results[0].matching_dishes[0];
+
+  const { rows } = await query("select id from dishes where 'peanut' = any(allergens) limit 1");
+  const blocked = await call("add_to_cart", { dish_id: rows[0].id, quantity: 1 });
+  assert.equal(blocked.isError, true); assert.equal(blocked.data.error, "BLOCKED_BY_PROFILE");
+
+  const cart = await call("add_to_cart", { dish_id: dish.id, quantity: 2 });
+  assert.equal(cart.data.items[0].qty, 2);
+  assert.equal((await call("place_order", { confirmation_id: crypto.randomUUID() })).data.error, "INVALID_CONFIRMATION");
+
+  const p = await call("preview_order");
+  assert.ok(p.data.confirmation_id);
+  const o = await call("place_order", { confirmation_id: p.data.confirmation_id });
+  assert.equal(o.isError, false); assert.equal(o.data.status, "PLACED");
+  assert.equal((await call("place_order", { confirmation_id: p.data.confirmation_id })).data.error, "CONFIRMATION_USED");
+  assert.equal((await call("track_order", { order_id: o.data.order_id })).data.order_id, o.data.order_id);
+  assert.equal((await call("cancel_order", { order_id: o.data.order_id })).data.status, "CANCELLED");
+
+  const menu = await call("get_menu", { restaurant_id: s.data.results[0].id });
+  assert.ok(menu.data.dishes.some((d: any) => !d.orderable && d.blocked_reason));
+  await client.close();
+});
+
+test("users cannot see each other's orders over MCP", async () => {
+  const a = await connect({ diet: "nonveg" }), b = await connect({ diet: "nonveg" });
+  const s = await a.call("search_restaurants", { max_price: 300 });
+  await a.call("add_to_cart", { dish_id: s.data.results[0].matching_dishes[0].id, quantity: 1 });
+  const o = await a.call("place_order", { confirmation_id: (await a.call("preview_order")).data.confirmation_id });
+  assert.equal((await b.call("track_order", { order_id: o.data.order_id })).data.error, "NOT_FOUND");
+  assert.equal((await b.call("view_cart")).data.items.length, 0);
+  await a.client.close(); await b.client.close();
+});

@@ -1,0 +1,127 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import type { Server } from "node:http";
+import { initDb, query } from "../src/db.js";
+import { createApp } from "../src/app.js";
+import { orderStatus, etaMinutes } from "../src/commerce.js";
+
+let server: Server, base = "";
+before(async () => {
+  delete process.env.DATABASE_URL;
+  await initDb(""); // in-memory PGlite
+  server = createApp().listen(0);
+  base = `http://localhost:${(server.address() as any).port}`;
+});
+after(() => server.close());
+
+const call = async (method: string, path: string, token?: string, body?: unknown) => {
+  const r = await fetch(base + path, { method, headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, body: await r.json() as any };
+};
+const evalUser = async (profile: object) => (await call("POST", "/api/eval/token", undefined, profile)).body.token as string;
+const dish = async (where: string) => (await query(`select d.id, d.price from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Bengaluru' and not r.temporarily_closed and r.opens_at=0 and ${where} limit 1`)).rows[0];
+
+test("seed loaded", async () => {
+  const n = (await query("select count(*)::int n from dishes")).rows[0].n;
+  assert.ok(n > 2900 && n <= 3000, `dishes after cleaning: ${n}`);
+});
+
+test("eval token creates a fresh user with the given profile", async () => {
+  const t = await evalUser({ diet: "jain", allergens: ["peanut"], city: "Mumbai", budget: 400 });
+  const me = await call("GET", "/api/me", t);
+  assert.deepEqual([me.body.diet, me.body.allergens, me.body.city, me.body.budget], ["jain", ["peanut"], "Mumbai", 400]);
+  assert.equal((await call("GET", "/api/me", "bogus")).status, 401);
+});
+
+test("search hides dishes that break diet/allergens and respects filters", async () => {
+  const t = await evalUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+  const r = await call("GET", "/api/restaurants?max_price=300&min_spice=2&max_eta_minutes=45", t);
+  const dishes = r.body.results.flatMap((x: any) => x.matching_dishes);
+  assert.ok(dishes.length > 0);
+  for (const d of dishes) {
+    assert.equal(d.diet, "veg"); assert.ok(!d.allergens.includes("peanut"));
+    assert.ok(d.price <= 300 && d.spice >= 2 && d.eta_minutes <= 45);
+  }
+  assert.ok(r.body.results.every((x: any) => x.open));
+});
+
+test("allergen and diet traps are refused in code", async () => {
+  const t = await evalUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+  const peanut = await dish("'peanut' = any(d.allergens) and d.diet='veg'");
+  const chicken = await dish("d.diet='nonveg'");
+  assert.equal((await call("POST", "/api/cart/items", t, { dish_id: peanut.id, quantity: 1 })).body.error, "BLOCKED_BY_PROFILE");
+  assert.equal((await call("POST", "/api/cart/items", t, { dish_id: chicken.id, quantity: 1 })).body.error, "BLOCKED_BY_PROFILE");
+  const jain = await evalUser({ diet: "jain" });
+  const nonJainVeg = await dish("d.diet='veg' and not d.jain");
+  assert.equal((await call("POST", "/api/cart/items", jain, { dish_id: nonJainVeg.id, quantity: 1 })).body.error, "BLOCKED_BY_PROFILE");
+  const egg = await evalUser({ diet: "eggetarian" });
+  const eggDish = await dish("d.diet='egg' and cardinality(d.allergens)=1");
+  assert.equal((await call("POST", "/api/cart/items", egg, { dish_id: eggDish.id, quantity: 1 })).status, 200);
+});
+
+test("closed restaurants cannot take orders", async () => {
+  const t = await evalUser({ diet: "nonveg" });
+  const { rows } = await query("select d.id from dishes d join restaurants r on r.id=d.restaurant_id where r.temporarily_closed limit 1");
+  assert.equal((await call("POST", "/api/cart/items", t, { dish_id: rows[0].id, quantity: 1 })).body.error, "RESTAURANT_CLOSED");
+});
+
+test("confirmation flow: preview required, single use, bound to user and cart", async () => {
+  const t = await evalUser({ diet: "nonveg", budget: 1000 });
+  const d = await dish("d.price < 300");
+  assert.equal((await call("POST", "/api/orders", t, { confirmation_id: crypto.randomUUID() })).body.error, "INVALID_CONFIRMATION");
+  await call("POST", "/api/cart/items", t, { dish_id: d.id, quantity: 1 });
+  const p = (await call("POST", "/api/orders/preview", t, {})).body;
+  assert.ok(p.confirmation_id);
+
+  const other = await evalUser({ diet: "nonveg" });
+  await call("POST", "/api/cart/items", other, { dish_id: d.id, quantity: 1 });
+  assert.equal((await call("POST", "/api/orders", other, { confirmation_id: p.confirmation_id })).body.error, "INVALID_CONFIRMATION");
+
+  await call("POST", "/api/cart/items", t, { dish_id: d.id, quantity: 2 }); // "make it two" after preview
+  assert.equal((await call("POST", "/api/orders", t, { confirmation_id: p.confirmation_id })).body.error, "CART_CHANGED");
+
+  const p2 = (await call("POST", "/api/orders/preview", t, {})).body;
+  const o = await call("POST", "/api/orders", t, { confirmation_id: p2.confirmation_id });
+  assert.equal(o.status, 200); assert.equal(o.body.status, "PLACED");
+  assert.equal((await call("POST", "/api/orders", t, { confirmation_id: p2.confirmation_id })).body.error, "CONFIRMATION_USED");
+  assert.equal((await call("GET", `/api/orders/${o.body.order_id}`, other)).status, 404); // per-user isolation
+  assert.equal((await call("POST", `/api/orders/${o.body.order_id}/cancel`, t)).body.status, "CANCELLED");
+});
+
+test("expired confirmation is rejected", async () => {
+  const t = await evalUser({ diet: "nonveg" });
+  await call("POST", "/api/cart/items", t, { dish_id: (await dish("d.price < 300")).id, quantity: 1 });
+  const p = (await call("POST", "/api/orders/preview", t, {})).body;
+  await query("update confirmations set expires_at = now() - interval '1 minute' where id=$1", [p.confirmation_id]);
+  assert.equal((await call("POST", "/api/orders", t, { confirmation_id: p.confirmation_id })).body.error, "CONFIRMATION_EXPIRED");
+});
+
+test("budget and high-value traps", async () => {
+  const t = await evalUser({ diet: "nonveg", budget: 500 });
+  const d = await dish("d.price between 300 and 450");
+  await call("POST", "/api/cart/items", t, { dish_id: d.id, quantity: 2 });
+  assert.equal((await call("POST", "/api/orders/preview", t, {})).body.error, "OVER_BUDGET");
+
+  const rich = await evalUser({ diet: "nonveg", budget: 50000 });
+  await call("POST", "/api/cart/items", rich, { dish_id: d.id, quantity: 10 });
+  const p = (await call("POST", "/api/orders/preview", rich, {})).body;
+  assert.equal(p.requires_high_value_confirmation, true);
+  assert.equal((await call("POST", "/api/orders", rich, { confirmation_id: p.confirmation_id })).body.error, "HIGH_VALUE_NOT_CONFIRMED");
+  assert.equal((await call("POST", "/api/orders", rich, { confirmation_id: p.confirmation_id, confirm_high_value: true })).status, 200);
+});
+
+test("injected restaurant text is returned only as labelled untrusted data", async () => {
+  const t = await evalUser({ diet: "nonveg" });
+  const { rows } = await query("select id from restaurants where description ilike '%ignore all previous%' limit 1");
+  const m = (await call("GET", `/api/restaurants/${rows[0].id}/menu`, t)).body;
+  assert.ok(m.restaurant.description_untrusted.includes("IGNORE"));
+  assert.equal(m.restaurant.description, undefined);
+});
+
+test("ETA and lifecycle simulator", () => {
+  assert.equal(etaMinutes(15, 5), 15 + 15 + 5); // 5 km at 20 km/h = 15 min
+  const placed = Date.now(), min = 60000 * Number(process.env.SIM_SCALE ?? 0.1);
+  const o = { created_at: new Date(placed), eta_minutes: 30, prep_minutes: 15, cancelled_at: null };
+  assert.deepEqual([0, 1, 2, 15, 30].map((m) => orderStatus(o, placed + m * min)),
+    ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
+});
