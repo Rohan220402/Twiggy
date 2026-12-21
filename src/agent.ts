@@ -8,8 +8,9 @@ import { createMCPClient } from "@ai-sdk/mcp";
 import type { User } from "./auth.js";
 import { listOrders } from "./commerce.js";
 
-// GENIE_MODEL pins one model (evals); otherwise 3-flash with 3.5-flash-lite as fallback.
-const PRIMARY = process.env.GENIE_MODEL ?? "gemini-3-flash-preview", FALLBACK = "gemini-3.5-flash-lite";
+// GENIE_MODEL pins one model (evals). Otherwise a chain: each free-tier model has its OWN daily quota, so when one runs
+// out the next answers. Order: 3-flash (best tool use, 20/day), 3.5-flash-lite (500/day), then flash-latest (last resort: slow on the free tier).
+const CHAIN = process.env.GENIE_MODEL ? [process.env.GENIE_MODEL] : ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-flash-latest"];
 const MAX_STEPS = 8;
 // ponytail: list prices (USD / 1M tokens) for the cost column; update if Google changes them.
 const PRICE = { in: 0.5, out: 3 };
@@ -39,8 +40,16 @@ export function consentError(msgs: UIMessage[], args: { confirmation_id?: string
 }
 
 // Try the primary model; if the call itself fails (overloaded, quota), the fallback answers the same request.
+// A model that just hit its quota is skipped for 10 minutes instead of being retried (and failing) on every step.
+const resting = new Map<string, number>();
 function withFallback(a: any, b: any): LanguageModel {
-  const swap = (k: "doGenerate" | "doStream") => (o: unknown) => a[k](o).catch((e: Error) => { console.warn(`[genie] ${a.modelId} failed (${e.message?.slice(0, 80)}), using ${b.modelId}`); return b[k](o); });
+  const swap = (k: "doGenerate" | "doStream") => (o: unknown) => {
+    if ((resting.get(a.modelId) ?? 0) > Date.now()) return b[k](o);
+    return a[k](o).catch((e: Error) => {
+      if (/quota|RESOURCE_EXHAUSTED|429/i.test(e.message ?? "")) resting.set(a.modelId, Date.now() + 10 * 60_000);
+      console.warn(`[genie] ${a.modelId} failed (${e.message?.slice(0, 80)}), using ${b.modelId}`); return b[k](o);
+    });
+  };
   return { specificationVersion: a.specificationVersion, provider: a.provider, modelId: a.modelId, supportedUrls: a.supportedUrls, doGenerate: swap("doGenerate"), doStream: swap("doStream") } as LanguageModel;
 }
 
@@ -123,7 +132,10 @@ export async function chatHandler(req: Request, res: Response, user: User, token
 
   const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   const result = streamText({
-    model: withFallback(google(PRIMARY), google(FALLBACK)), maxRetries: 1, tools, stopWhen: stepCountIs(MAX_STEPS),
+    model: CHAIN.map((m) => google(m) as any).reduceRight((next, m) => withFallback(m, next)), maxRetries: 1, tools,
+    // Low thinking effort: tool routing doesn't need long reasoning (cut output from 2,373 to 219 tokens per turn).
+    providerOptions: { google: { thinkingConfig: { thinkingLevel: "low" } } },
+    stopWhen: stepCountIs(MAX_STEPS),
     // Last step is text-only: an eval run showed the model searching 8 times and ending with no answer at all.
     prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: "none" } : undefined),
     system: system(user, await usualFor(user)), messages: await convertToModelMessages(messages.slice(-20)),
