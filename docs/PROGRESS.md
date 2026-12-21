@@ -3,7 +3,7 @@
 Single source of truth for what is built, what is next, and what is still missing. Updated at the end of every work session.
 Submit: **Wed 24 Dec 2026**. Plan: [GENIE_PLAN.md](GENIE_PLAN.md). Live: https://twiggy-m5b5.onrender.com (`/mcp`, `/health`).
 
-_Last updated: Sun 21 Dec 2026, end of day._
+_Last updated: Mon 22 Dec 2026 — Genie agent + chat app built and deployed._
 
 ## Scorecard vs brief
 
@@ -12,11 +12,11 @@ _Last updated: Sun 21 Dec 2026, end of day._
 | Auth & data model (10) | ✅ Done | scrypt passwords, hashed bearer tokens, per-user isolation, typed schema |
 | Commerce API (15) | ✅ Done | filters, ETA, cart, lifecycle simulator, closed-restaurant rule |
 | MCP server (20) | ✅ Done | 8 typed tools, per-user bearer, confirmation flow; tested in MCP Inspector + live |
-| Agent quality (20) | ⬜ Not started | Genie agent (Mon) |
-| Guardrails (15) | 🟡 Server side done | diet, allergens, budget, ₹2,000 re-confirm, injected text labelled; agent-side gate pending |
+| Agent quality (20) | 🟡 Working | multi-turn via own MCP, picks best + previews, Hinglish replies; evals pending |
+| Guardrails (15) | ✅ Done | server: diet, allergens, budget, ₹2,000, injected text; agent: code-side yes-gate on place_order |
 | Evals (10) | ⬜ Not started | script over 25+ intents (Tue) |
-| Engineering (10) | 🟡 Partial | deployed, 19 tests, secret guard; README + ARCHITECTURE.md missing |
-| Bonus (+30) | ⬜ Not started | Hinglish, voice (Wed) |
+| Engineering (10) | 🟡 Partial | deployed, 20 tests, secret guard; README + ARCHITECTURE.md missing |
+| Bonus (+30) | 🟡 Started | Hinglish works; voice (Wed) |
 
 ## ✅ Built
 
@@ -40,6 +40,11 @@ _Last updated: Sun 21 Dec 2026, end of day._
 - Deployed on Render (Singapore) + Neon (Singapore); public repo
 - Pre-commit secret guard (`scripts/check-secrets.mjs`, install with `npm run hooks`); full history scanned clean
 
+**Genie** (`src/agent.ts`, `web/`)
+- Agent talks to our own `/mcp` over loopback with the user's token: the web app exercises the same path as Claude/Cursor
+- Model fallback wrapper (3-flash → 3.5-flash-lite) on call failure; code gate returns NEEDS_EXPLICIT_YES unless the latest user turn is a yes (test in `test/agent.test.ts`)
+- Verified in browser: search → add → preview ticket → Confirm → order #, tracking; Hinglish biryani run
+
 **Genie prep**
 - `web/` scaffold: Vite 8, React 19, Tailwind 4, motion, AI SDK React, Lenis, sonner, fonts
 - Server libs: `ai@7`, `@ai-sdk/google`, `@ai-sdk/mcp`; Gemini tool-calling through live MCP verified (`gemini-3-flash-preview`)
@@ -47,11 +52,11 @@ _Last updated: Sun 21 Dec 2026, end of day._
 ## ⏭ To build (in order)
 
 **Mon 22**
-- [ ] `src/agent.ts`: `POST /api/chat`, streamText + MCP client to own `/mcp`, system prompt, model fallback (3-flash → 3.5-flash-lite), code-side gate (no `place_order` unless last user turn is an explicit yes), per-turn latency/tokens/cost metadata
-- [ ] Serve `web/dist` from Express; build step on Render
-- [ ] Demo login (profile picker → token) + real signup/login
-- [ ] Design system ("Midnight Masala" tokens, fonts, grain)
-- [ ] Chat app: streaming, tool-call receipts, cart panel, preview ticket with Confirm/Change
+- [x] `src/agent.ts`: `POST /api/chat`, streamText + MCP client to own `/mcp`, system prompt, model fallback (3-flash → 3.5-flash-lite), code-side gate (no `place_order` unless last user turn is an explicit yes), per-turn latency/tokens/cost metadata
+- [x] Serve `web/dist` from Express; build step on Render (postinstall builds web only on Render)
+- [x] Demo login: 4 personas via the eval-token contract (signup/login UI skipped: API exists)
+- [x] Design system ("Midnight Masala" tokens, fonts, grain)
+- [x] Chat app: streaming, tool-call receipts, cart panel, preview ticket with Confirm/Change; tracking card (polls 4s until SSE), per-turn latency/tokens/cost, / and Esc shortcuts
 
 **Tue 23**
 - [ ] Landing: loader, hero replay, works-in-any-assistant strip, guardrail cards, scroll story
@@ -77,6 +82,9 @@ _Last updated: Sun 21 Dec 2026, end of day._
 - Dataset is synthetic; swap in the official one if it appears (same shape, one seed run).
 
 ## Walkthrough notes (collect as we go)
+
+- **Ask vs act:** first spike asked "which one?" after search; changed the prompt to pick the best (constraints → rating → ETA), preview it, and name 2 alternatives. One question only when nothing is searchable.
+- **Two layers for consent:** server needs a confirmation id; Genie additionally refuses place_order in code unless the user's last message is an explicit yes (regex with negation check, Hinglish included).
 
 - **Why the confirmation id lives in code:** the prompt can be jailbroken or injected; the server rejects `place_order` without a valid, unexpired, single-use id bound to this user and this exact cart. Tested: replay → `CONFIRMATION_USED`, cart edited → `CART_CHANGED`.
 - **Unknown = unsafe:** missing diet → treated as non-veg; missing allergens → blocked for allergic users.

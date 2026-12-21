@@ -4,6 +4,8 @@ import { z } from "zod";
 import * as auth from "./auth.js";
 import * as c from "./commerce.js";
 import { mcpHandler } from "./mcp.js";
+import { chatHandler } from "./agent.js";
+import path from "node:path";
 
 type AuthedReq = Request & { user: auth.User };
 const bearer = (req: Request) => req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -72,13 +74,19 @@ export function createApp() {
   app.post("/api/eval/token", h(async (req) => {
     const p = z.object({
       diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).max(20).default([]),
-      city: z.string().max(50).optional(), budget: z.number().int().positive().default(500),
+      city: z.string().max(50).optional(), budget: z.number().int().positive().default(500), name: z.string().max(40).optional(),
     }).parse(req.body);
-    const id = await auth.createUser({ ...p, email: `eval-${randomBytes(6).toString("hex")}@eval.twiggy.local`, password: randomBytes(18).toString("base64url"), name: "Eval User" });
+    const id = await auth.createUser({ ...p, email: `eval-${randomBytes(6).toString("hex")}@eval.twiggy.local`, password: randomBytes(18).toString("base64url"), name: p.name ?? "Eval User" });
     return { token: await auth.issueToken(id, 2) };
   }));
 
+  // Genie web app (built into web/dist); non-API GETs fall back to index.html for client routes.
+  const web = path.resolve("web/dist");
+  app.use(express.static(web));
+  app.get(/^\/(?!api|mcp|health).*/, (_req, res) => res.sendFile(path.join(web, "index.html"), (e) => { if (e && !res.headersSent) res.status(404).end(); }));
+
   app.use("/api", requireUser);
+  app.post("/api/chat", rateLimit(30), h(async (req, res) => chatHandler(req, res, req.user, bearer(req)!)));
   app.get("/api/me", h(async (req) => auth.publicUser(req.user)));
   app.put("/api/me", h(async (req) => {
     await auth.updateProfile(req.user.id, auth.Profile.parse(req.body));

@@ -1,1 +1,38 @@
 @import "tailwindcss";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@theme {
+  --color-ink: #0f0b08;
+  --color-char: #1a1410;
+  --color-ash: #2a211b;
+  --color-cream: #f4eadb;
+  --color-muted: #a8998a;
+  --color-saffron: #f2a93b;
+  --color-chili: #e4572e;
+  --color-cardamom: #8db87a;
+  --color-turmeric: #e8c547;
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+}
+
+html { background: var(--color-ink); color: var(--color-cream); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+body { min-height: 100dvh; }
+::selection { background: var(--color-saffron); color: var(--color-ink); }
+:focus-visible { outline: 2px solid var(--color-saffron); outline-offset: 2px; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Film grain over everything: the "colour grade" without photos. */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: .05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.glow { background: radial-gradient(60% 50% at 50% 0%, rgb(242 169 59 / .14), transparent 70%); }
+.shimmer { background: linear-gradient(90deg, var(--color-ash) 0%, #3a2e25 50%, var(--color-ash) 100%); background-size: 200% 100%; animation: sh 1.4s linear infinite; }
+@keyframes sh { to { background-position: -200% 0; } }
+/* Ticket perforation */
+.perf { background-image: radial-gradient(circle at 8px 0, var(--color-ink) 6px, transparent 6.5px); background-size: 16px 12px; background-repeat: repeat-x; height: 12px; }
+::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: var(--color-ash); border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

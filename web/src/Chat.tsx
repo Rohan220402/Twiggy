@@ -1,0 +1,296 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage, type DynamicToolUIPart } from "ai";
+import { AnimatePresence, motion } from "motion/react";
+import confetti from "canvas-confetti";
+import { toast } from "sonner";
+import { ArrowUp, Check, ChevronDown, CircleAlert, LoaderCircle, LogOut, ShieldCheck, Square, ShoppingBag, Bike, ChefHat, Package, Home, Receipt } from "lucide-react";
+import { api, getToken, inr, type Cart, type Me, type Order } from "./api";
+
+type Meta = { latency_ms: number; input_tokens: number; output_tokens: number; cost_usd: number };
+type Msg = UIMessage<Meta>;
+const spring = { type: "spring", stiffness: 260, damping: 26 } as const;
+
+// MCP tool results arrive as CallToolResult: { isError?, content: [{text}], structuredContent? }.
+function toolResult(p: DynamicToolUIPart): { ok: boolean; data: any } | null {
+  if (p.state === "output-error") return { ok: false, data: { error: "TOOL_FAILED", message: p.errorText } };
+  if (p.state !== "output-available") return null;
+  const o = p.output as any;
+  let data = o?.structuredContent;
+  if (!data) try { data = JSON.parse(o?.content?.[0]?.text ?? "null"); } catch { data = o?.content?.[0]?.text; }
+  return { ok: !o?.isError, data };
+}
+const tools = (m: Msg) => m.parts.filter((p): p is DynamicToolUIPart => p.type === "dynamic-tool");
+
+const SUGGESTIONS = [
+  "Something spicy under ₹300 in 45 minutes",
+  "Mujhe biryani chahiye, jaldi",
+  "Best rated dosa near me",
+  "Dinner for 4, around ₹1,500",
+];
+
+export default function Chat({ onSignOut }: { onSignOut: () => void }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const transport = useMemo(() => new DefaultChatTransport<Msg>({ api: "/api/chat", headers: () => ({ authorization: `Bearer ${getToken()}` }) }), []);
+  const { messages, sendMessage, status, stop, error } = useChat<Msg>({ transport, onError: (e) => toast.error(e.message || "Genie couldn't answer") });
+  const busy = status === "submitted" || status === "streaming";
+
+  useEffect(() => { api<Me>("/api/me").then(setMe).catch(() => {}); }, []);
+  // Any finished tool call may have changed the cart: refetch it (cheap, and the server is the source of truth).
+  const doneTools = messages.flatMap(tools).filter((p) => p.state === "output-available").length;
+  useEffect(() => { api<Cart>("/api/cart").then(setCart).catch(() => {}); }, [doneTools]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "/" && document.activeElement !== inputRef.current) { e.preventDefault(); inputRef.current?.focus(); }
+      if (e.key === "Escape" && busy) stop();
+    };
+    addEventListener("keydown", k); return () => removeEventListener("keydown", k);
+  }, [busy, stop]);
+  useEffect(() => { document.title = busy ? "Genie is thinking… · Twiggy" : "Genie · Twiggy"; }, [busy]);
+
+  // Preview is pending when the newest preview_order succeeded and no place_order succeeded after it.
+  const { preview, orderId } = useMemo(() => {
+    let preview: any = null, orderId: number | null = null;
+    for (const p of messages.flatMap(tools)) {
+      const r = toolResult(p); if (!r?.ok) continue;
+      if (p.toolName === "preview_order") preview = r.data;
+      if (p.toolName === "place_order") { preview = null; orderId = r.data?.order_id ?? orderId; }
+      if (p.toolName === "add_to_cart") preview = null;
+    }
+    return { preview, orderId };
+  }, [messages]);
+
+  const send = (text: string) => { if (!text.trim() || busy) return; sendMessage({ text }); setInput(""); };
+
+  return (
+    <div className="h-dvh flex flex-col overflow-hidden">
+      <header className="flex items-center gap-4 px-5 h-14 border-b border-ash shrink-0">
+        <a href="/" className="font-display text-xl"><span className="text-saffron italic">Genie</span> <span className="text-muted text-sm font-sans">by Twiggy</span></a>
+        <div className="flex-1" />
+        {me && <ProfileChip me={me} />}
+        <button onClick={onSignOut} className="text-muted hover:text-cream p-2 cursor-pointer" aria-label="Sign out" title="Switch profile"><LogOut size={16} /></button>
+      </header>
+
+      <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_380px]">
+        <section className="flex flex-col min-h-0 min-w-0">
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-2xl mx-auto px-5 py-8 space-y-6">
+              {messages.length === 0 && <Empty me={me} onPick={send} />}
+              {messages.map((m) => <Message key={m.id} m={m} />)}
+              {status === "submitted" && <Thinking />}
+              {error && <p className="text-chili text-sm flex items-center gap-2"><CircleAlert size={14} /> {error.message || "Something went wrong."}</p>}
+              <div ref={endRef} />
+            </div>
+          </div>
+          <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="max-w-2xl w-full mx-auto px-5 pb-5">
+            <div className="flex items-end gap-2 rounded-2xl border border-ash bg-char p-2 focus-within:border-saffron/60 transition-colors">
+              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder="Tell Genie what you're craving…  ( / to focus )"
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
+                className="flex-1 resize-none bg-transparent px-3 py-2 outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
+              {busy
+                ? <button type="button" onClick={stop} className="size-10 grid place-items-center rounded-xl bg-ash text-cream cursor-pointer" aria-label="Stop"><Square size={14} /></button>
+                : <button disabled={!input.trim()} className="size-10 grid place-items-center rounded-xl bg-saffron text-ink disabled:opacity-30 cursor-pointer" aria-label="Send"><ArrowUp size={18} /></button>}
+            </div>
+            <p className="text-[11px] text-muted/70 mt-2 text-center">Genie never places an order until you say yes. Guardrails run on the server, not in the prompt.</p>
+          </form>
+        </section>
+
+        <aside className="hidden lg:flex flex-col gap-4 border-l border-ash p-5 overflow-y-auto min-w-0">
+          {orderId && <Tracking id={orderId} />}
+          <CartPanel cart={cart} preview={preview} busy={busy} onConfirm={() => send("Yes, place it")} onChange={() => inputRef.current?.focus()} />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function ProfileChip({ me }: { me: Me }) {
+  return (
+    <div className="hidden sm:flex items-center gap-2 text-xs font-mono rounded-full border border-ash px-3 py-1.5 text-muted">
+      <ShieldCheck size={13} className="text-cardamom" />
+      <span className="text-cream">{me.diet}</span>·<span>{me.allergens.length ? `no ${me.allergens.join(", ")}` : "no allergens"}</span>·<span className="tnum">{inr(me.budget)}</span>·<span>{me.city}</span>
+    </div>
+  );
+}
+
+function Empty({ me, onPick }: { me: Me | null; onPick: (t: string) => void }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="pt-10">
+      <h2 className="font-display text-4xl leading-tight">Hungry{me ? `, ${me.name.split(" ")[0]}` : ""}? <span className="italic text-saffron">Just say it.</span></h2>
+      <p className="text-muted mt-3">I'll search, fill the cart and show you a preview. Nothing is ordered until you say yes.</p>
+      <div className="flex flex-wrap gap-2 mt-8">
+        {SUGGESTIONS.map((s, i) => (
+          <motion.button key={s} onClick={() => onPick(s)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.1 + i * 0.05 }}
+            className="text-sm rounded-full border border-ash px-4 py-2 hover:border-saffron/60 hover:text-saffron transition-colors cursor-pointer">{s}</motion.button>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+function Thinking() {
+  return (
+    <div className="flex items-center gap-3 text-muted text-sm" role="status">
+      <span className="font-display italic text-saffron">Genie</span>
+      <span className="flex gap-1">{[0, 1, 2].map((i) => <motion.span key={i} className="size-1.5 rounded-full bg-saffron" animate={{ opacity: [0.2, 1, 0.2], y: [0, -3, 0] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />)}</span>
+    </div>
+  );
+}
+
+function Message({ m }: { m: Msg }) {
+  if (m.role === "user") {
+    const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+    return <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex justify-end">
+      <p className="max-w-[85%] rounded-2xl rounded-br-md bg-ash px-4 py-2.5 whitespace-pre-wrap">{text}</p>
+    </motion.div>;
+  }
+  const meta = m.metadata;
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="space-y-3">
+      <div className="font-display italic text-saffron text-sm">Genie</div>
+      {m.parts.map((p, i) =>
+        p.type === "dynamic-tool" ? <ToolReceipt key={p.toolCallId} p={p} />
+        : p.type === "text" && p.text ? <Prose key={i} text={p.text} /> : null)}
+      {meta && <div className="font-mono text-[10px] text-muted/60 tnum">{(meta.latency_ms / 1000).toFixed(1)}s · {((meta.input_tokens + meta.output_tokens) / 1000).toFixed(1)}k tokens · ${meta.cost_usd.toFixed(4)}</div>}
+    </motion.div>
+  );
+}
+
+// Minimal markdown: **bold**, line breaks, "- " / "1. " lists. Enough for Genie's replies.
+function Prose({ text }: { text: string }) {
+  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g).map((t, i) => t.startsWith("**") ? <strong key={i} className="text-cream font-semibold">{t.slice(2, -2)}</strong> : /^\*[^*]/.test(t) && t.endsWith("*") ? <em key={i} className="font-display">{t.slice(1, -1)}</em> : t);
+  return <div className="leading-relaxed text-cream/90 space-y-1.5">{text.trim().split("\n").map((l, i) =>
+    !l.trim() ? <div key={i} className="h-1" />
+    : /^\s*([-*]|\d+\.)\s/.test(l) ? <p key={i} className="pl-4 relative"><span className="absolute left-0 text-saffron">•</span>{inline(l.replace(/^\s*([-*]|\d+\.)\s/, ""))}</p>
+    : <p key={i}>{inline(l)}</p>)}</div>;
+}
+
+const summarize = (name: string, d: any): string => {
+  if (!d) return "";
+  if (d.error) return d.error;
+  switch (name) {
+    case "search_restaurants": return `${d.results?.length ?? 0} restaurants`;
+    case "get_menu": return `${d.dishes?.length ?? 0} dishes`;
+    case "add_to_cart": case "view_cart": return `cart ${inr(d.total ?? 0)}`;
+    case "preview_order": return `total ${inr(d.cart?.total ?? 0)} · ${d.cart?.eta_minutes ?? "?"} min`;
+    case "place_order": case "track_order": return `#${d.order_id} ${d.status}`;
+    case "cancel_order": return d.status ?? "cancelled";
+    default: return "done";
+  }
+};
+const argText = (input: unknown) => Object.entries((input ?? {}) as Record<string, unknown>).map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`).join(" · ");
+
+function ToolReceipt({ p }: { p: DynamicToolUIPart }) {
+  const [open, setOpen] = useState(false);
+  const r = toolResult(p);
+  const color = !r ? "text-muted" : r.ok ? "text-cardamom" : "text-chili";
+  return (
+    <motion.div initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={spring}
+      className={`font-mono text-xs rounded-lg border ${r && !r.ok ? "border-chili/40 bg-chili/5" : "border-ash bg-char/60"}`}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2 text-left cursor-pointer" aria-expanded={open}>
+        <span className={color}>{!r ? <LoaderCircle size={13} className="animate-spin" /> : r.ok ? <Check size={13} /> : <CircleAlert size={13} />}</span>
+        <span className="text-saffron">{p.toolName}</span>
+        <span className="text-muted truncate flex-1">{argText(p.input)}</span>
+        {r && <span className={`${color} shrink-0`}>{summarize(p.toolName, r.data)}</span>}
+        <ChevronDown size={13} className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {r && !r.ok && r.data?.message && <p className="px-3 pb-2 text-chili/90 font-sans">{r.data.message}</p>}
+      <AnimatePresence>{open && (
+        <motion.pre initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden">
+          <code className="block px-3 pb-3 text-[11px] text-muted max-h-72 overflow-auto whitespace-pre-wrap">{JSON.stringify({ input: p.input, output: r?.data }, null, 2)}</code>
+        </motion.pre>)}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | null; preview: any; busy: boolean; onConfirm: () => void; onChange: () => void }) {
+  if (!cart) return <div className="rounded-2xl h-40 shimmer" />;
+  const pct = Math.min(100, (cart.total / cart.budget) * 100);
+  const bar = cart.total > cart.budget ? "bg-chili" : pct > 80 ? "bg-turmeric" : "bg-saffron";
+  return (
+    <motion.section layout transition={spring} className="rounded-2xl border border-ash bg-char overflow-hidden">
+      <div className="p-5">
+        <div className="flex items-center gap-2 text-muted text-xs font-mono uppercase tracking-widest">{preview ? <Receipt size={13} /> : <ShoppingBag size={13} />}{preview ? "Order preview" : "Your cart"}</div>
+        {cart.restaurant && <h3 className="font-display text-2xl mt-2">{cart.restaurant.name}</h3>}
+        {!cart.items.length && <p className="text-muted text-sm mt-3">Empty. Genie will fill it as you talk.</p>}
+        <ul className="mt-4 space-y-2">
+          <AnimatePresence initial={false}>
+            {cart.items.map((it) => (
+              <motion.li key={it.dish_id} layout initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={spring} className="flex items-baseline gap-2">
+                <span className="font-mono text-xs text-saffron tnum">{it.qty}×</span>
+                <span className="flex-1">{it.name}</span>
+                <span className="tnum text-muted">{inr(it.line_total)}</span>
+              </motion.li>))}
+          </AnimatePresence>
+        </ul>
+        {cart.items.length > 0 && <>
+          <div className="flex items-baseline justify-between mt-5 pt-4 border-t border-dashed border-ash">
+            <span className="text-muted text-sm">Total{cart.eta_minutes ? ` · ${cart.eta_minutes} min` : ""}</span>
+            <motion.span key={cart.total} initial={{ y: -8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="font-display text-3xl tnum">{inr(cart.total)}</motion.span>
+          </div>
+          <div className="mt-3 h-1.5 rounded-full bg-ash overflow-hidden" role="meter" aria-valuenow={cart.total} aria-valuemax={cart.budget} aria-label="Budget used">
+            <motion.div className={`h-full ${bar}`} animate={{ width: `${pct}%` }} transition={spring} />
+          </div>
+          <p className="text-[11px] text-muted mt-1.5 tnum">{inr(cart.total)} of {inr(cart.budget)} budget</p>
+          {cart.warnings.map((w) => <p key={w} className="text-xs text-turmeric mt-2">{w}</p>)}
+        </>}
+      </div>
+      <AnimatePresence>{preview && (
+        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring}>
+          <div className="perf" />
+          <div className="px-5 pb-5 pt-2 space-y-3">
+            {preview.requires_high_value_confirmation && <p className="text-xs text-turmeric">Above ₹2,000: Genie will ask you to confirm twice.</p>}
+            <div className="flex gap-2">
+              <button disabled={busy} onClick={onConfirm} className="flex-1 rounded-xl bg-saffron text-ink font-medium py-2.5 hover:brightness-110 disabled:opacity-40 cursor-pointer">Confirm order</button>
+              <button disabled={busy} onClick={onChange} className="rounded-xl border border-ash px-4 hover:border-cream/40 disabled:opacity-40 cursor-pointer">Change</button>
+            </div>
+          </div>
+        </motion.div>)}
+      </AnimatePresence>
+    </motion.section>
+  );
+}
+
+const STEPS: [string, string, typeof Receipt][] = [["PLACED", "Placed", Receipt], ["ACCEPTED", "Accepted", Check], ["PREPARING", "Preparing", ChefHat], ["OUT_FOR_DELIVERY", "On the way", Bike], ["DELIVERED", "Delivered", Home]];
+
+// ponytail: polls every 4s; Tue swaps this for the SSE stream (G3).
+function Tracking({ id }: { id: number }) {
+  const [o, setO] = useState<Order | null>(null);
+  const celebrated = useRef(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => api<Order>(`/api/orders/${id}`).then((x) => { setO(x); if (!["DELIVERED", "CANCELLED"].includes(x.status)) t = setTimeout(tick, 4000); }).catch(() => {});
+    tick(); return () => clearTimeout(t);
+  }, [id]);
+  useEffect(() => {
+    if (o?.status === "DELIVERED" && !celebrated.current) { celebrated.current = true; confetti({ particleCount: 90, spread: 70, origin: { x: 0.85, y: 0.3 }, colors: ["#F2A93B", "#E4572E", "#8DB87A", "#E8C547"] }); }
+    if (o) document.title = `${STEPS.find((s) => s[0] === o.status)?.[1] ?? o.status} · Genie`;
+  }, [o]);
+  if (!o) return <div className="rounded-2xl h-28 shimmer" />;
+  const idx = STEPS.findIndex((s) => s[0] === o.status);
+  return (
+    <motion.section initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="rounded-2xl border border-ash bg-char p-5" aria-live="polite">
+      <div className="flex items-center justify-between">
+        <span className="font-mono text-xs text-muted">ORDER #{o.order_id}</span>
+        <span className={`font-mono text-xs ${o.status === "CANCELLED" ? "text-chili" : "text-cardamom"}`}>{o.status === "CANCELLED" ? "Cancelled" : o.minutes_remaining ? `${o.minutes_remaining} min left` : "Enjoy!"}</span>
+      </div>
+      <h3 className="font-display text-xl mt-1">{o.restaurant_name}</h3>
+      {o.status !== "CANCELLED" && <div className="flex items-center mt-5">
+        {STEPS.map(([k, label, Icon], i) => (
+          <div key={k} className="flex items-center flex-1 last:flex-none">
+            <div title={label} className={`size-8 rounded-full grid place-items-center transition-colors ${i <= idx ? "bg-saffron text-ink" : "bg-ash text-muted"}`}>
+              {i === idx && idx < 4 ? <motion.span animate={{ scale: [1, 1.15, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}><Icon size={14} /></motion.span> : <Icon size={14} />}
+            </div>
+            {i < STEPS.length - 1 && <div className="flex-1 h-0.5 mx-1 bg-ash overflow-hidden"><motion.div className="h-full bg-saffron" initial={{ width: 0 }} animate={{ width: i < idx ? "100%" : "0%" }} transition={spring} /></div>}
+          </div>))}
+      </div>}
+      <p className="text-sm text-muted mt-3 flex items-center gap-2"><Package size={13} /> {STEPS[idx]?.[1] ?? o.status}</p>
+    </motion.section>
+  );
+}
