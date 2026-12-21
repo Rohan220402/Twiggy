@@ -133,7 +133,13 @@ export async function chatHandler(req: Request, res: Response, user: User, token
     response: res,
     stream: toUIMessageStream({
       stream: result.stream, originalMessages: messages,
-      onError: (e) => { console.error("[genie]", e); return "Genie hit a snag talking to the model. Please try again."; },
+      onError: (e) => {
+        console.error("[genie]", e);
+        // Free tier: every model has its own daily quota. Say so plainly instead of a vague error.
+        if (/quota|RESOURCE_EXHAUSTED|rate.?limit|429/i.test(String((e as Error)?.message ?? e)))
+          return "QUOTA: Genie has used today's free AI quota. It resets at 1:30 pm IST. The shop, your cart and the MCP server still work, so you can order from Claude or Cursor meanwhile.";
+        return "Genie hit a snag talking to the model. Please try again.";
+      },
       messageMetadata: ({ part }) => {
         if (part.type !== "finish") return undefined;
         const u = part.totalUsage, inT = u.inputTokens ?? 0, outT = u.outputTokens ?? 0;

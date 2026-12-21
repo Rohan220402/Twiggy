@@ -37,7 +37,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const transport = useMemo(() => new DefaultChatTransport<Msg>({ api: "/api/chat", headers: () => ({ authorization: `Bearer ${getToken()}` }) }), []);
-  const { messages, sendMessage, status, stop, error } = useChat<Msg>({ transport, onError: (e) => toast.error(e.message || "Genie couldn't answer") });
+  const { messages, sendMessage, status, stop, error } = useChat<Msg>({ transport, onError: (e) => { if (!e.message?.startsWith("QUOTA:")) toast.error(e.message || "Genie couldn't answer"); } });
   const busy = status === "submitted" || status === "streaming";
 
   const [usual, setUsual] = useState<Order | null>(null);
@@ -67,6 +67,14 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
     return { preview, orderId };
   }, [messages]);
 
+  // Desktop: cart/tracking in the right column. Phone: the same panels in a sheet above the input (mounted once, so one SSE stream).
+  const [wide, setWide] = useState(() => matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => { const q = matchMedia("(min-width: 1024px)"); const f = () => setWide(q.matches); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
+  const [sheet, setSheet] = useState(false);
+  useEffect(() => { if (preview || orderId) setSheet(true); }, [preview, orderId]);
+  const panels = <>{orderId && <Tracking id={orderId} />}<CartPanel cart={cart} preview={preview} busy={busy} onConfirm={() => send("Yes, place it")} onChange={() => { setSheet(false); inputRef.current?.focus(); }} /></>;
+  const itemCount = cart?.items.reduce((n, i) => n + i.qty, 0) ?? 0;
+
   const send = (text: string) => { if (!text.trim() || busy) return; sendMessage({ text }); setInput(""); };
 
   return (
@@ -81,17 +89,36 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
       <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_380px]">
         <section className="flex flex-col min-h-0 min-w-0">
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-2xl mx-auto px-5 py-8 space-y-6">
+            <div className="max-w-2xl mx-auto px-5 py-8 space-y-6" role="log" aria-live="polite" aria-label="Conversation with Genie">
               {messages.length === 0 && <Empty me={me} usual={usual} onPick={send} />}
               {messages.map((m) => <Message key={m.id} m={m} />)}
               {status === "submitted" && <Thinking />}
-              {error && <p className="text-chili text-sm flex items-center gap-2"><CircleAlert size={14} /> {error.message || "Something went wrong."}</p>}
+              {error && (error.message?.startsWith("QUOTA:")
+                ? <div role="alert" className="rounded-2xl border border-turmeric/40 bg-turmeric/5 p-4 text-sm">
+                    <p className="font-display text-lg text-turmeric">Genie is resting</p>
+                    <p className="text-cream/85 mt-1">{error.message.slice(6).trim()}</p>
+                    <a href="/#mcp" className="inline-block mt-3 text-saffron underline">How to connect Claude or Cursor</a>
+                  </div>
+                : <p className="text-chili text-sm flex items-center gap-2"><CircleAlert size={14} /> {error.message || "Something went wrong."}</p>)}
               <div ref={endRef} />
             </div>
           </div>
+          {!wide && (itemCount > 0 || orderId) && (
+            <div className="max-w-2xl w-full mx-auto px-5 pb-2">
+              <button onClick={() => setSheet(!sheet)} aria-expanded={sheet} className="w-full flex items-center gap-3 rounded-xl border border-ash bg-char px-4 py-2.5 text-sm cursor-pointer">
+                <ShoppingBag size={15} className="text-saffron" />
+                <span className="flex-1 text-left">{preview ? <span className="text-saffron">Preview ready · tap to confirm</span> : itemCount ? <>{itemCount} item{itemCount > 1 ? "s" : ""} · <span className="tnum">{inr(cart!.total)}</span></> : <>Order #{orderId} · live tracking</>}</span>
+                <ChevronDown size={15} className={`text-muted transition-transform ${sheet ? "" : "rotate-180"}`} />
+              </button>
+              <AnimatePresence>{sheet && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+                  <div className="pt-3 space-y-3 max-h-[55dvh] overflow-y-auto">{panels}</div>
+                </motion.div>)}
+              </AnimatePresence>
+            </div>)}
           <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="max-w-2xl w-full mx-auto px-5 pb-5">
             <div className="flex items-end gap-2 rounded-2xl border border-ash bg-char p-2 focus-within:border-saffron/60 transition-colors">
-              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder="Tell Genie what you're craving…  ( / to focus )"
+              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={wide ? "Tell Genie what you're craving…  ( / to focus )" : "Tell Genie what you're craving…"}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
                 className="flex-1 resize-none bg-transparent px-3 py-2 outline-none focus-visible:outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
               {busy
@@ -102,10 +129,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
           </form>
         </section>
 
-        <aside className="hidden lg:flex flex-col gap-4 border-l border-ash p-5 overflow-y-auto min-w-0">
-          {orderId && <Tracking id={orderId} />}
-          <CartPanel cart={cart} preview={preview} busy={busy} onConfirm={() => send("Yes, place it")} onChange={() => inputRef.current?.focus()} />
-        </aside>
+        {wide && <aside className="flex flex-col gap-4 border-l border-ash p-5 overflow-y-auto min-w-0">{panels}</aside>}
       </div>
     </div>
   );
