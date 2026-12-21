@@ -3,7 +3,7 @@
 Single source of truth for what is built, what is next, and what is still missing. Updated at the end of every work session.
 Submit: **Wed 24 Dec 2026**. Plan: [GENIE_PLAN.md](GENIE_PLAN.md). Live: https://twiggy-m5b5.onrender.com (`/mcp`, `/health`).
 
-_Last updated: Mon 22 Dec 2026 — landing page built and deployed._
+_Last updated: Mon 22 Dec 2026, late night — fixes from review + hands-on testing deployed; fresh 44-intent eval running._
 
 ## Scorecard vs brief
 
@@ -77,6 +77,13 @@ _Last updated: Mon 22 Dec 2026 — landing page built and deployed._
 - Other-city restaurants orderable (58 h ETA) → OUT_OF_DELIVERY_AREA
 - Unknown city silently became Bengaluru → 400 listing the 6 cities
 - Still open from review: README + ARCHITECTURE.md (highest value), empty-string allergens treated as "none declared" (decide + document), uptime pinger, Claude Desktop/Cursor run
+
+## 🧪 Hands-on testing (22 Dec night) — fixed
+- "spicy" ignored by flash-lite (max_spice=3) → spice words mapped to filters in code before search runs
+- "under 700" on a ₹500 budget: user's own price is now this order's limit; over-budget otherwise needs an explicit yes (code check). Eval #11 (old code) placed ₹2,190 on ₹1,000 after "you pick" → blocked now
+- Replies now state spice/price/ETA once; alternatives must be different dishes; no "on its way" right after placing
+- Profile chip is an editor (diet, allergies, budget, city); single focus outline on input
+- 4 new eval intents from these cases (44 total). Old-code baseline: 22/26 before it was stopped
 
 ## ⚠️ Known gaps / risks
 
