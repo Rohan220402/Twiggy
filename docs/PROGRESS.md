@@ -67,7 +67,7 @@ _Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eva
 
 **Wed 24**
 - [ ] Hinglish + voice (bonus)
-- [ ] Mobile + accessibility pass
+- [x] Mobile pass (22 Dec): account form, mic + EN toggle, Right now card, group cart labels checked at 375px; fixed wrapping account buttons, clipped input placeholder, wrapping logo
 - [ ] README (setup, test token how-to, eval results), ARCHITECTURE.md
 - [ ] Uptime pinger for Render free tier; final live checks; **submit**
 

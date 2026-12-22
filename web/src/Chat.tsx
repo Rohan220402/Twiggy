@@ -82,7 +82,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
   return (
     <div className="h-dvh flex flex-col overflow-hidden">
       <header className="flex items-center gap-4 px-5 h-14 border-b border-ash shrink-0">
-        <a href="/" className="font-display text-xl"><span className="text-saffron italic">Genie</span> <span className="text-muted text-sm font-sans">by Twiggy</span></a>
+        <a href="/" className="font-display text-xl whitespace-nowrap"><span className="text-saffron italic">Genie</span> <span className="hidden sm:inline text-muted text-sm font-sans">by Twiggy</span></a>
         <div className="flex-1" />
         {me && <ProfileChip me={me} onSaved={(m) => { setMe(m); api<Cart>("/api/cart").then(setCart).catch(() => {}); }} />}
         <button onClick={onSignOut} className="text-muted hover:text-cream p-2 cursor-pointer" aria-label="Sign out" title="Switch profile"><LogOut size={16} /></button>
@@ -120,9 +120,9 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
             </div>)}
           <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="max-w-2xl w-full mx-auto px-5 pb-5">
             <div className="flex items-end gap-2 rounded-2xl border border-ash bg-char p-2 focus-within:border-saffron/60 transition-colors">
-              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={wide ? "Tell Genie what you're craving…  ( / to focus )" : "Tell Genie what you're craving…"}
+              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={wide ? "Tell Genie what you're craving…  ( / to focus )" : "Craving something?"}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-                className="flex-1 resize-none bg-transparent px-3 py-2 outline-none focus-visible:outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
+                className="flex-1 min-w-0 resize-none bg-transparent px-3 py-2 outline-none focus-visible:outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
               <VoiceButton disabled={busy} onText={setInput} onFinal={(t) => send(t)} />
               {busy
                 ? <button type="button" onClick={stop} className="size-10 grid place-items-center rounded-xl bg-ash text-cream cursor-pointer" aria-label="Stop"><Square size={14} /></button>

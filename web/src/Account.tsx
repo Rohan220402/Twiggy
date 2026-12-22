@@ -38,10 +38,10 @@ export function AccountForm({ onToken }: { onToken: (t: string) => void }) {
 
   return (
     <div className="mt-8">
-      <div className="flex items-center gap-3 text-sm">
-        <span className="text-muted">Or use your own account:</span>
-        <button onClick={() => setMode(mode === "signup" ? null : "signup")} className={pill(mode === "signup")}>Create account</button>
-        <button onClick={() => setMode(mode === "login" ? null : "login")} className={pill(mode === "login")}>Log in</button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <span className="text-muted w-full sm:w-auto">Or use your own account:</span>
+        <button onClick={() => setMode(mode === "signup" ? null : "signup")} className={`${pill(mode === "signup")} whitespace-nowrap`}>Create account</button>
+        <button onClick={() => setMode(mode === "login" ? null : "login")} className={`${pill(mode === "login")} whitespace-nowrap`}>Log in</button>
       </div>
       <AnimatePresence initial={false}>{mode && (
         <motion.form key={mode} onSubmit={submit} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}
