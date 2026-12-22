@@ -5,6 +5,7 @@ import { ArrowRight, Leaf, Egg, Drumstick, Sprout } from "lucide-react";
 import { getToken, setToken, type Diet } from "./api";
 import Chat from "./Chat";
 import Landing from "./Landing";
+import { AccountForm } from "./Account";
 
 const PERSONAS: { label: string; blurb: string; diet: Diet; allergens: string[]; budget: number; city: string; Icon: typeof Leaf }[] = [
   { label: "Priya", blurb: "Veg · peanut allergy · ₹500", diet: "veg", allergens: ["peanut"], budget: 500, city: "Bengaluru", Icon: Leaf },
@@ -44,7 +45,7 @@ function Onboarding({ onToken }: { onToken: (t: string) => void }) {
           className="font-display text-5xl md:text-7xl leading-[1.02] tracking-tight mt-4">
           Order dinner by <em className="text-saffron">saying</em> what you want.
         </motion.h1>
-        <p className="text-muted mt-5 max-w-xl">Pick who you are tonight. Diet, allergies and budget are enforced by the server, so Genie can't slip you a peanut even if it tries.</p>
+        <p className="text-muted mt-5 max-w-xl">Pick a demo person, or create your own account below. Diet, allergies and budget are enforced by the server, so Genie can't slip you a peanut even if it tries.</p>
         <div className="grid sm:grid-cols-2 gap-3 mt-10">
           {PERSONAS.map((p, i) => (
             <motion.button key={p.label} onClick={() => pick(p)} disabled={!!busy}
@@ -62,6 +63,7 @@ function Onboarding({ onToken }: { onToken: (t: string) => void }) {
             </motion.button>
           ))}
         </div>
+        <AccountForm onToken={onToken} />
       </div>
     </main>
   );
