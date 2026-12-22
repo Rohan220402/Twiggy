@@ -116,7 +116,7 @@ function Hero() {
       <div className="max-w-6xl mx-auto px-6 grid lg:grid-cols-[1.05fr_1fr] gap-14 items-center">
         <div>
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }} className="font-mono text-xs tracking-[.2em] uppercase text-saffron">Food ordering over MCP</motion.p>
-          <h1 className="font-display text-5xl md:text-6xl xl:text-7xl leading-[1.02] tracking-tight mt-5">
+          <h1 aria-label="Order dinner by saying what you want." className="font-display text-5xl md:text-6xl xl:text-7xl leading-[1.02] tracking-tight mt-5">
             {["Order", "dinner", "by"].map((w, i) => <motion.span key={w} className="inline-block mr-[.25em]" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ ...slow, delay: 0.1 + i * 0.07 }}>{w}</motion.span>)}
             <motion.em className="inline-block text-saffron mr-[.25em]" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ ...slow, delay: 0.31 }}>saying</motion.em>
             {["what", "you", "want."].map((w, i) => <motion.span key={w} className="inline-block mr-[.25em]" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ ...slow, delay: 0.38 + i * 0.07 }}>{w}</motion.span>)}
@@ -129,7 +129,7 @@ function Hero() {
             <a href="#mcp" className="rounded-full border border-ash px-6 py-3 hover:border-cream/40">Use it from Claude</a>
           </motion.div>
           <div className="flex gap-8 mt-12 font-mono text-xs text-muted">
-            <span><b className="text-cream text-lg font-display not-italic block tnum">8</b>MCP tools</span>
+            <span><b className="text-cream text-lg font-display not-italic block tnum">9</b>MCP tools</span>
             <span><b className="text-cream text-lg font-display block tnum">120</b>kitchens · 6 cities</span>
             <span><b className="text-cream text-lg font-display block tnum">0</b>orders without a yes</span>
           </div>
@@ -168,40 +168,47 @@ function Hero() {
 }
 
 /* ---------- Works in any assistant ---------- */
+// Each chip is a real tab: it shows the exact setup for that client. Claude Code and MCP Inspector were verified live.
 function Assistants() {
   const url = `${location.origin}/mcp`;
-  const snippet = `{
-  "mcpServers": {
-    "twiggy": {
-      "type": "http",
-      "url": "${url}",
-      "headers": {
-        "Authorization": "Bearer <your token>"
-      }
-    }
-  }
-}`;
+  const CLIENTS = [
+    { name: "Claude Code", file: "terminal", verified: true,
+      text: `claude mcp add --transport http twiggy \\\n  ${url} \\\n  --header "Authorization: Bearer <your token>"` },
+    { name: "Cursor", file: "~/.cursor/mcp.json",
+      text: `{\n  "mcpServers": {\n    "twiggy": {\n      "url": "${url}",\n      "headers": { "Authorization": "Bearer <your token>" }\n    }\n  }\n}` },
+    { name: "Gemini CLI", file: "~/.gemini/settings.json",
+      text: `{\n  "mcpServers": {\n    "twiggy": {\n      "httpUrl": "${url}",\n      "headers": { "Authorization": "Bearer <your token>" }\n    }\n  }\n}` },
+    { name: "MCP Inspector", file: "terminal", verified: true,
+      text: `npx @modelcontextprotocol/inspector\n# Transport: Streamable HTTP\n# URL: ${url}\n# Header: Authorization = Bearer <your token>` },
+  ];
+  const [tab, setTab] = useState(0);
   const [copied, setCopied] = useState(false);
+  const c = CLIENTS[tab];
   return (
     <section id="mcp" className="border-y border-ash bg-char/40 py-24 scroll-mt-14">
       <div className="max-w-6xl mx-auto px-6 grid lg:grid-cols-2 gap-14 items-center">
         <Reveal>
           <p className="font-mono text-xs tracking-[.2em] uppercase text-saffron">Not locked to our app</p>
           <h2 className="font-display text-4xl md:text-5xl mt-4 leading-tight">Works in any assistant that speaks MCP.</h2>
-          <p className="text-muted mt-5 max-w-md">Genie is one client. The same 8 tools, the same guardrails, run from Claude, ChatGPT, Gemini or Cursor with one bearer token.</p>
-          <div className="flex flex-wrap gap-2 mt-8">
-            {["Claude", "ChatGPT", "Gemini", "Cursor", "MCP Inspector"].map((n) => <span key={n} className="rounded-full border border-ash px-4 py-1.5 text-sm text-cream/80">{n}</span>)}
+          <p className="text-muted mt-5 max-w-md">Genie is one client. The same tools and the same guardrails run from your own assistant with one bearer token. Pick yours:</p>
+          <div className="flex flex-wrap gap-2 mt-8" role="tablist" aria-label="MCP clients">
+            {CLIENTS.map((x, i) => (
+              <button key={x.name} role="tab" aria-selected={i === tab} onClick={() => { setTab(i); setCopied(false); }}
+                className={`rounded-full border px-4 py-1.5 text-sm transition-colors cursor-pointer ${i === tab ? "border-saffron bg-saffron/15 text-saffron" : "border-ash text-cream/80 hover:border-cream/40"}`}>
+                {x.name}{x.verified && <span className="ml-1.5 text-cardamom" title="Verified against the live server">✓</span>}
+              </button>))}
           </div>
+          <p className="text-xs text-muted mt-4"><span className="text-cardamom">✓</span> verified against the live server · <a href="https://github.com/Rohan220402/Twiggy/blob/main/docs/CLAUDE_CODE_RUN.md" className="underline hover:text-cream">see the Claude Code run</a></p>
         </Reveal>
         <Reveal delay={0.1}>
-          <div className="rounded-2xl border border-ash bg-ink overflow-hidden">
+          <div className="rounded-2xl border border-ash bg-ink overflow-hidden" role="tabpanel">
             <div className="flex items-center px-4 h-10 border-b border-ash font-mono text-[11px] text-muted">
-              mcp config<div className="flex-1" />
-              <button onClick={() => { navigator.clipboard.writeText(snippet); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="flex items-center gap-1.5 hover:text-cream cursor-pointer" aria-label="Copy config">
+              {c.file}<div className="flex-1" />
+              <button onClick={() => { navigator.clipboard.writeText(c.text); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="flex items-center gap-1.5 hover:text-cream cursor-pointer" aria-label={`Copy ${c.name} setup`}>
                 {copied ? <><Check size={12} className="text-cardamom" /> copied</> : <><Copy size={12} /> copy</>}
               </button>
             </div>
-            <pre className="p-5 font-mono text-[12.5px] leading-relaxed overflow-x-auto"><code>{snippet.split(/("[^"]*")/g).map((s, i) => <span key={i} className={s.startsWith('"') ? (s.includes("http") || s.includes("Bearer") ? "text-saffron" : "text-cardamom") : "text-muted"}>{s}</span>)}</code></pre>
+            <pre className="p-5 font-mono text-[12.5px] leading-relaxed overflow-x-auto min-h-[220px]"><code>{c.text.split(/("[^"]*"|#.*$)/gm).map((t, i) => <span key={i} className={t.startsWith("#") ? "text-muted/60" : t.startsWith('"') ? (t.includes("http") || t.includes("Bearer") ? "text-saffron" : "text-cardamom") : "text-cream/80"}>{t}</span>)}</code></pre>
           </div>
           <p className="text-xs text-muted mt-3 font-mono">Get a token: POST /api/eval/token {"{ diet, allergens, city, budget }"}</p>
         </Reveal>
