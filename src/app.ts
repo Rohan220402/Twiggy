@@ -36,7 +36,7 @@ const SearchQ = z.object({
   query: z.string().max(100).optional(), city: z.string().max(50).optional(), cuisine: z.string().max(50).optional(),
   veg_only: z.enum(["true", "false"]).transform((v) => v === "true").optional(), max_price: int.positive().optional(),
   min_rating: z.coerce.number().min(0).max(5).optional(), max_eta_minutes: int.positive().optional(),
-  min_spice: int.min(0).max(3).optional(), max_spice: int.min(0).max(3).optional(), limit: int.min(1).max(25).optional(),
+  min_spice: int.min(0).max(5).optional(), max_spice: int.min(0).max(5).optional(), limit: int.min(1).max(25).optional(),
 });
 
 // ponytail: in-memory fixed window per IP; fine for one instance, move to Redis/DB if we scale out.
@@ -93,11 +93,11 @@ export function createApp() {
     return auth.publicUser((await auth.userFromToken(bearer(req)))!);
   }));
   app.get("/api/restaurants", h(async (req) => c.searchRestaurants(req.user, SearchQ.parse(req.query))));
-  app.get("/api/restaurants/:id/menu", h(async (req) => c.getMenu(req.user, int.parse(req.params.id))));
+  app.get("/api/restaurants/:id/menu", h(async (req) => c.getMenu(req.user, c.restaurantId(req.params.id))));
   app.get("/api/cart", h(async (req) => c.viewCart(req.user)));
   app.post("/api/cart/items", h(async (req) => {
-    const b = z.object({ dish_id: z.number().int(), quantity: z.number().int().min(0).max(50), replace_cart: z.boolean().default(false) }).parse(req.body);
-    return c.addToCart(req.user, b.dish_id, b.quantity, b.replace_cart);
+    const b = z.object({ dish_id: z.union([z.string().max(20), z.number().int()]), quantity: z.number().int().min(0).max(50), replace_cart: z.boolean().default(false) }).parse(req.body);
+    return c.addToCart(req.user, c.dishId(b.dish_id), b.quantity, b.replace_cart);
   }));
   app.post("/api/orders/preview", h(async (req) => c.previewOrder(req.user, z.object({ allow_over_budget: z.boolean().default(false) }).parse(req.body ?? {}).allow_over_budget)));
   app.post("/api/orders", h(async (req) => {

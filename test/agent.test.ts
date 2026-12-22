@@ -37,10 +37,10 @@ test("over-budget only with the user's own words", () => {
   assert.equal(budgetConsent([user("6 pizzas"), asst("That's ₹2,190, over your ₹1,000 budget. Go ahead?"), user("yes")], 1000), Infinity);
 });
 test("spice words become filters", () => {
-  assert.deepEqual(spiceFor("something spicy under 700"), { min_spice: 2 });
-  assert.deepEqual(spiceFor("very spicy chicken"), { min_spice: 3 });
+  assert.deepEqual(spiceFor("something spicy under 700"), { min_spice: 3 });
+  assert.deepEqual(spiceFor("very spicy chicken"), { min_spice: 4 });
   assert.deepEqual(spiceFor("mild chinese"), { max_spice: 1 });
   assert.deepEqual(spiceFor("not spicy please"), { max_spice: 1 });
-  assert.deepEqual(spiceFor("kuch teekha"), { min_spice: 2 });
+  assert.deepEqual(spiceFor("kuch teekha"), { min_spice: 3 });
   assert.deepEqual(spiceFor("biryani"), {});
 });

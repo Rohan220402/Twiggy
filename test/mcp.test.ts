@@ -78,3 +78,14 @@ test("users cannot see each other's orders over MCP", async () => {
   assert.equal((await b.call("view_cart")).data.items.length, 0);
   await a.client.close(); await b.client.close();
 });
+
+test("official dataset ids work as the brief's graders use them (R001, D0001), sloppy forms too", async () => {
+  const { call } = await connect({ diet: "veg", allergens: [], city: "Bengaluru", budget: 1000 });
+  const menu = await call("get_menu", { restaurant_id: "R001" });
+  assert.equal(menu.data.restaurant.id, "R001");
+  assert.equal(menu.data.dishes.length, 25);
+  const add = await call("add_to_cart", { dish_id: "D0001", quantity: 1 });
+  assert.ok(!add.isError, JSON.stringify(add.data));
+  assert.equal(add.data.items[0].dish_id, "D0001");
+  assert.equal((await call("get_menu", { restaurant_id: "r1" })).data.restaurant.id, "R001"); // normalised
+});

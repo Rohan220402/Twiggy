@@ -14,8 +14,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
 export type Me = { name: string; diet: Diet; allergens: string[]; budget: number; city: string };
 export type Cart = {
-  restaurant: { id: number; name: string; cuisine: string; open: boolean } | null;
-  items: { dish_id: number; name: string; qty: number; unit_price: number; line_total: number }[];
+  restaurant: { id: string; name: string; cuisine: string; open: boolean } | null;
+  items: { dish_id: string; name: string; qty: number; unit_price: number; line_total: number }[];
   total: number; budget: number; over_budget: boolean; eta_minutes?: number; warnings: string[];
 };
 export type Order = { order_id: number; restaurant_name?: string; status: string; total: number; eta_minutes: number; minutes_remaining?: number;

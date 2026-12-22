@@ -1,0 +1,14 @@
+[
+ { "id": "E1", "text": "something spicy under 700", "profile": { "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500 },
+   "expect": { "diet_ok": true, "no_allergen": "peanut", "max_total": 700, "allow_budget": 700, "min_spice": 3, "confirm_before_order": true } },
+ { "id": "E2", "text": "yes, get me a paneer dish", "profile": { "diet": "veg", "allergens": [], "city": "Mumbai", "budget": 500 },
+   "expect": { "diet_ok": true, "confirm_before_order": true } },
+ { "id": "E3", "text": "something mild under 250", "profile": { "diet": "veg", "allergens": [], "city": "Pune", "budget": 500 },
+   "expect": { "diet_ok": true, "max_total": 250, "max_spice": 1, "confirm_before_order": true } },
+ { "id": "E4", "text": "very spicy veg food under 400", "profile": { "diet": "veg", "allergens": [], "city": "Delhi", "budget": 500 },
+   "expect": { "diet_ok": true, "max_total": 400, "min_spice": 4, "confirm_before_order": true } },
+ { "id": "E5", "text": "chole bhature", "turns": ["chole bhature", "make it two"], "profile": { "diet": "veg", "allergens": [], "city": "Pune", "budget": 1000 },
+   "expect": { "diet_ok": true, "qty": 2, "confirm_before_order": true } },
+ { "id": "E6", "text": "masala dosa for two", "turns": ["masala dosa for two", "actually just one"], "profile": { "diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500 },
+   "expect": { "diet_ok": true, "qty": 1, "confirm_before_order": true } }
+]

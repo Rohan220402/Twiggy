@@ -8,7 +8,8 @@ const problems = [];
 
 for (const f of staged) if (/(^|\/)\.env(\..*)?$/.test(f) && !f.endsWith(".example")) problems.push(`${f}: env files must never be committed`);
 
-const added = execSync("git diff --cached -U0 --no-color").toString().split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
+// maxBuffer: big data commits (the official dataset is a ~1 MB diff) overflowed the 1 MB default and crashed the hook.
+const added = execSync("git diff --cached -U0 --no-color", { maxBuffer: 512 * 1024 * 1024 }).toString().split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
 const PATTERNS = {
   "Google API key": /AIza[0-9A-Za-z_-]{35}/,
   "Gemini key": /\bAQ\.[A-Za-z0-9_-]{20,}/,

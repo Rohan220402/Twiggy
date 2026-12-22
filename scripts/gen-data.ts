@@ -188,9 +188,9 @@ for (const d of dishes) {
 
 const csv = (rows: any[]) => [Object.keys(rows[0]).join(","), ...rows.map((r) => Object.values(r).map((v) => JSON.stringify(Array.isArray(v) ? v.join("|") : v)).join(","))].join("\n");
 mkdirSync("data", { recursive: true });
-writeFileSync("data/restaurants.json", JSON.stringify(rawRestaurants, null, 1));
-writeFileSync("data/dishes.json", JSON.stringify(rawDishes, null, 1));
-writeFileSync("data/intents.json", JSON.stringify(intents, null, 1));
-writeFileSync("data/restaurants.csv", csv(rawRestaurants));
-writeFileSync("data/dishes.csv", csv(rawDishes));
+writeFileSync("data/synthetic/restaurants.json", JSON.stringify(rawRestaurants, null, 1));
+writeFileSync("data/synthetic/dishes.json", JSON.stringify(rawDishes, null, 1));
+writeFileSync("data/synthetic/intents.json", JSON.stringify(intents, null, 1));
+writeFileSync("data/synthetic/restaurants.csv", csv(rawRestaurants));
+writeFileSync("data/synthetic/dishes.csv", csv(rawDishes));
 console.log(`raw restaurants=${rawRestaurants.length} raw dishes=${rawDishes.length} intents=${intents.length}`);

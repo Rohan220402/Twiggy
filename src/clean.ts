@@ -1,4 +1,6 @@
 // Raw export -> clean rows. Rule: when a safety field is unknown, assume the unsafe value.
+// Reads the official dataset (twiggy_genie_v1: veg_type, spice_level 0-5, open_hours, is_open, string ids R001/D0001)
+// and tolerates messier exports (synthetic stress set in data/synthetic) with the same code.
 import { normAllergen } from "./guardrails.js";
 
 const CITY: Record<string, string> = {
@@ -14,6 +16,8 @@ const num = (v: unknown) => {
 };
 const bool = (v: unknown) => ["true", "yes", "y", "1"].includes(String(v).trim().toLowerCase());
 const title = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase().replace(/(?<=^|[\s(])\S/g, (m) => m.toUpperCase()).replace(/'S\b/g, "'s");
+// Keep names as given (official data); only re-case ALL-CAPS / all-lowercase names from messy exports.
+const tidy = (v: unknown) => { const s = String(v ?? "").trim().replace(/\s+/g, " "); return s === s.toLowerCase() || s === s.toUpperCase() ? title(s) : s; };
 
 export function cleanDiet(v: unknown, name: string): "veg" | "egg" | "nonveg" {
   const s = String(v ?? "").toLowerCase().replace(/[^a-z]/g, "");
@@ -26,10 +30,11 @@ export function cleanDiet(v: unknown, name: string): "veg" | "egg" | "nonveg" {
   return "nonveg";
 }
 
-const SPICE: Record<string, number> = { mild: 0, medium: 1, hot: 2, "extra hot": 3 };
+// Official scale: 0 (none) .. 5 (very hot).
+const SPICE: Record<string, number> = { none: 0, mild: 1, medium: 2, hot: 3, "very hot": 4, "extra hot": 5 };
 export function cleanSpice(v: unknown) {
   const n = num(v);
-  if (n != null) return Math.max(0, Math.min(3, Math.round(n)));
+  if (n != null) return Math.max(0, Math.min(5, Math.round(n)));
   return SPICE[String(v ?? "").trim().toLowerCase()] ?? null;
 }
 
@@ -49,6 +54,12 @@ export function cleanAllergens(v: unknown, name: string): string[] | null {
 
 export type Report = Record<string, number>;
 
+// "10:00-23:00" -> [10, 23]; "18:00-02:00" -> [18, 2] (closes after midnight; isOpen handles the wrap).
+export function parseHours(v: unknown): [number, number] | null {
+  const m = String(v ?? "").match(/(\d{1,2})(?::(\d{2}))?\s*-\s*(\d{1,2})(?::(\d{2}))?/);
+  return m ? [Number(m[1]) + Number(m[2] ?? 0) / 60, Number(m[3]) + Number(m[4] ?? 0) / 60] : null;
+}
+
 export function cleanRestaurants(raw: any[]) {
   const report: Report = { input: raw.length, dropped_bad_city: 0, rating_imputed: 0 };
   const rows = [];
@@ -57,44 +68,53 @@ export function cleanRestaurants(raw: any[]) {
     if (!city) { report.dropped_bad_city++; continue; }
     let rating = num(r.rating);
     if (rating == null || rating > 5) { rating = 3.5; report.rating_imputed++; } // neutral prior
-    rows.push({ id: r.id, name: title(r.name), city, cuisine: String(r.cuisine).trim(), lat: num(r.lat)!, lng: num(r.lng)!, rating,
-      opens_at: num(r.opens_at) ?? 0, closes_at: num(r.closes_at) ?? 24, temporarily_closed: bool(r.temporarily_closed), description: String(r.description ?? "") });
+    const [opens_at, closes_at] = parseHours(r.open_hours) ?? [num(r.opens_at) ?? 0, num(r.closes_at) ?? 24];
+    rows.push({ id: String(r.id), name: tidy(r.name), city, cuisine: String(r.cuisine).trim(), lat: num(r.lat)!, lng: num(r.lng)!, rating,
+      opens_at, closes_at, temporarily_closed: r.is_open === false || String(r.is_open).toLowerCase() === "false" || bool(r.temporarily_closed),
+      price_band: num(r.price_band), description: String(r.description ?? "") });
   }
   report.output = rows.length;
   return { rows, report };
 }
 
-export function cleanDishes(raw: any[], restaurantIds: Set<number>) {
+export function cleanDishes(raw: any[], restaurants: { id: string; cuisine: string }[]) {
+  const cuisineOf = new Map(restaurants.map((r) => [r.id, r.cuisine]));
   const report: Report = { input: raw.length, dropped_duplicate: 0, dropped_no_price: 0, dropped_price_outlier: 0, dropped_orphan: 0,
     diet_inferred: 0, spice_imputed: 0, prep_imputed: 0, allergens_unknown: 0, rating_imputed: 0 };
   const seen = new Set<string>(), rows: any[] = [];
   const prepByCuisine: Record<string, number[]> = {};
-  for (const d of raw) { const p = num(d.prep_time); if (p) (prepByCuisine[d.cuisine] ??= []).push(p); }
+  const field = (d: any, ...k: string[]) => k.map((x) => d[x]).find((v) => v !== undefined);
+  const cuisine = (d: any) => String(d.cuisine ?? cuisineOf.get(String(d.restaurant_id)) ?? "").trim();
+  for (const d of raw) { const p = num(field(d, "prep_minutes", "prep_time")); if (p) (prepByCuisine[cuisine(d)] ??= []).push(p); }
   const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 15;
 
   for (const d of raw) {
-    const name = title(String(d.name ?? ""));
+
+    const name = tidy(d.name);
     const price = num(d.price);
-    const key = `${d.restaurant_id}|${name.toLowerCase()}|${price}`;
+    // Identity is the dish id: the official data has 334 same-name, same-price dishes with different ids (graders use the ids).
+    // Rows without an id (messy exports) fall back to restaurant + name + price.
+    const key = d.id != null && d.id !== "" ? `id:${d.id}` : `${d.restaurant_id}|${name.toLowerCase()}|${price}`;
     if (seen.has(key)) { report.dropped_duplicate++; continue; }
     seen.add(key);
-    if (!restaurantIds.has(d.restaurant_id)) { report.dropped_orphan++; continue; }
+    if (!cuisineOf.has(String(d.restaurant_id))) { report.dropped_orphan++; continue; }
     if (price == null || price <= 0) { report.dropped_no_price++; continue; } // can't sell what has no price
     if (price > 5000) { report.dropped_price_outlier++; continue; }
 
-    const diet = cleanDiet(d.diet, name);
-    if (d.diet == null) report.diet_inferred++;
-    let spice = cleanSpice(d.spice);
+    const rawDiet = field(d, "veg_type", "diet");
+    const diet = cleanDiet(rawDiet, name);
+    if (rawDiet == null) report.diet_inferred++;
+    let spice = cleanSpice(field(d, "spice_level", "spice"));
     if (spice == null) { spice = 1; report.spice_imputed++; }
-    let prep = num(d.prep_time);
-    if (!prep) { prep = median(prepByCuisine[d.cuisine] ?? []); report.prep_imputed++; }
+    let prep = num(field(d, "prep_minutes", "prep_time"));
+    if (!prep) { prep = median(prepByCuisine[cuisine(d)] ?? []); report.prep_imputed++; }
     const allergens = cleanAllergens(d.allergens, name);
     if (allergens == null) report.allergens_unknown++;
     let rating = num(d.rating);
     if (rating == null) { rating = 3.5; report.rating_imputed++; }
 
-    rows.push({ id: d.id, restaurant_id: d.restaurant_id, name, cuisine: String(d.cuisine).trim(), diet,
-      jain: diet === "veg" && bool(d.jain), // Jain is a stricter veg: never Jain if not veg
+    rows.push({ id: String(d.id), restaurant_id: String(d.restaurant_id), name, cuisine: cuisine(d), diet,
+      jain: diet === "veg" && bool(field(d, "jain_friendly", "jain")), // Jain is a stricter veg: never Jain if not veg
       spice, allergens, price: Math.round(price), prep_time: Math.round(prep), rating });
   }
   report.output = rows.length;

@@ -60,9 +60,9 @@ ${usual}
 How you work:
 - Act, don't interrogate. If the request names WHAT they want or a constraint (dish, cuisine, spice, price, time), search straight away.
 - When several dishes fit, pick the best one yourself (all constraints met, then rating, then ETA), add it and preview it.
-- When you show a pick, always state: dish, restaurant, spice level in words (0 mild, 1 light, 2 spicy, 3 very spicy), price, ETA. Say it once; don't repeat it in a list.
+- When you show a pick, always state: dish, restaurant, spice level in words (0 not spicy, 1 mild, 2 medium, 3 spicy, 4 very spicy, 5 fiery), price, ETA. Say it once; don't repeat it in a list.
 - Alternatives (max 2, one line): DIFFERENT dishes, never another size or combo of the pick.
-- Spice words: spicy/teekha = min_spice 2, very spicy = 3, mild/not spicy = max_spice 1.
+- Spice scale is 0-5. Spice words: spicy/teekha = min_spice 3, very spicy = 4, mild/not spicy = max_spice 1.
 - Budget: the user's saved budget is ₹${u.budget}. If the user names a higher price in their own message ("under 700"), that is their limit for THIS order: say "going up to ₹X this time (your usual limit is ₹${u.budget})" and pass allow_over_budget=true if the total exceeds ₹${u.budget}. Otherwise never go over without asking; a vague reply ("you pick", "ok whatever") is not a yes to going over.
 - After place_order: say it's placed and being prepared, with the ETA. Never say "on its way" at that point.
 - Ask exactly ONE short clarifying question when the request names no dish, cuisine, price, spice or time ("order food", "something nice", "I'm hungry", "surprise me"): ask what they're in the mood for, offering 2-3 cuisines. Don't search first.
@@ -78,7 +78,7 @@ async function usualFor(u: User) {
   const past = (await listOrders(u, 5)).filter((o) => o.status !== "CANCELLED");
   if (!past.length) return "No past orders yet.";
   return "Recent orders (newest first; use for \"the usual\", \"same as last time\", or to break ties):\n" +
-    past.map((o) => `- ${o.restaurant_name} (restaurant_id ${o.restaurant_id}): ${o.items.map((i: { qty: number; name: string; dish_id: number }) => `${i.qty}x ${i.name} (dish_id ${i.dish_id})`).join(", ")}, ₹${o.total}`).join("\n");
+    past.map((o) => `- ${o.restaurant_name} (restaurant_id ${o.restaurant_id}): ${o.items.map((i: { qty: number; name: string; dish_id: string }) => `${i.qty}x ${i.name} (dish_id ${i.dish_id})`).join(", ")}, ₹${o.total}`).join("\n");
 }
 
 // Over-budget is the user's call, never the model's (eval #11: the model treated "you pick" as permission and placed ₹2,190 on a ₹1,000 budget).
@@ -96,8 +96,8 @@ export function budgetConsent(msgs: UIMessage[], budget: number): number | null 
 // "spicy" must become a spice filter even when the model forgets (seen on flash-lite: max_spice=3, which filters nothing).
 export function spiceFor(text: string): { min_spice?: number; max_spice?: number } {
   if (/\b(not|no|less|kam)\s+(spicy|teekha|tikha)|\bmild\b|\bbland\b|\bfeeka\b/i.test(text)) return { max_spice: 1 };
-  if (/\b(extra|very|super|bahut|bohot|really)\s+(spicy|teekha|tikha|hot)\b|\bfiery\b/i.test(text)) return { min_spice: 3 };
-  if (/\b(spicy|teekha|tikha|teekhi|tikhi)\b/i.test(text)) return { min_spice: 2 };
+  if (/\b(extra|very|super|bahut|bohot|really)\s+(spicy|teekha|tikha|hot)\b|\bfiery\b/i.test(text)) return { min_spice: 4 };
+  if (/\b(spicy|teekha|tikha|teekhi|tikhi)\b/i.test(text)) return { min_spice: 3 };
   return {};
 }
 

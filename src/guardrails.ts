@@ -1,7 +1,7 @@
 // Pure rules. Enforced in the service layer, so no prompt (or injected text) can bypass them.
 import type { User } from "./auth.js";
 
-export type Dish = { id: number; name: string; diet: "veg" | "egg" | "nonveg"; jain: boolean; allergens: string[] | null; price: number };
+export type Dish = { id: string; name: string; diet: "veg" | "egg" | "nonveg"; jain: boolean; allergens: string[] | null; price: number };
 
 export const HIGH_VALUE_LIMIT = 2000;
 
