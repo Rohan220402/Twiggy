@@ -3,7 +3,7 @@
 // Hidden where unsupported (e.g. Firefox). Ordering still needs a typed or spoken "yes" to a preview, so a misheard
 // phrase can at worst start a search.
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff } from "lucide-react";
+import { Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 
 type Rec = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void;
   onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null };
@@ -42,5 +42,33 @@ export function VoiceButton({ onText, onFinal, disabled }: { onText: (t: string)
         {on ? <MicOff size={16} className="relative" /> : <Mic size={16} />}
       </button>
     </div>
+  );
+}
+
+// Voice OUT: Genie reads its reply aloud with the browser's speech synthesis (no key, no audio through our server).
+// Devanagari text gets a Hindi voice; everything else (English, Hinglish in Latin script) an Indian English one.
+export const canSpeak = typeof speechSynthesis !== "undefined";
+export const stopSpeaking = () => { if (canSpeak) speechSynthesis.cancel(); };
+export function speak(text: string) {
+  if (!canSpeak) return;
+  const clean = text.replace(/[*_#`>|]/g, "").replace(/₹\s?([\d,]+)/g, "$1 rupees").replace(/\s+/g, " ").trim().slice(0, 700);
+  if (!clean) return;
+  stopSpeaking();
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = /[\u0900-\u097F]/.test(clean) ? "hi-IN" : "en-IN";
+  const voices = speechSynthesis.getVoices();
+  const v = voices.find((x) => x.lang === u.lang) ?? voices.find((x) => x.lang.startsWith(u.lang.slice(0, 2)));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+export function SpeakToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  if (!canSpeak) return null;
+  return (
+    <button type="button" onClick={() => { if (on) stopSpeaking(); onChange(!on); }} aria-pressed={on}
+      aria-label={on ? "Genie reads replies aloud: on" : "Genie reads replies aloud: off"} title={on ? "Stop reading replies aloud" : "Read replies aloud"}
+      className={`p-2 rounded-lg cursor-pointer ${on ? "text-saffron" : "text-muted hover:text-cream"}`}>
+      {on ? <Volume2 size={16} /> : <VolumeX size={16} />}
+    </button>
   );
 }

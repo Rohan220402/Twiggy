@@ -6,6 +6,7 @@ import * as c from "./commerce.js";
 import { mcpHandler } from "./mcp.js";
 import { suggestForNow } from "./suggest.js";
 import { chatHandler } from "./agent.js";
+import * as groups from "./groups.js";
 import path from "node:path";
 
 type AuthedReq = Request & { user: auth.User };
@@ -82,6 +83,18 @@ export function createApp() {
     return { token: await auth.issueToken(id, 2) };
   }));
 
+  // Group link (bonus): no account needed, the unguessable code is the capability. Guests only add items; the host orders.
+  const Guest = z.object({ name: auth.SafeName.pipe(z.string().min(1).max(40)), diet: auth.Diet, allergens: auth.Allergens.default([]) });
+  app.use("/api/groups/:code", rateLimit(60));
+  app.get("/api/groups/:code", h(async (req) => {
+    const q = req.query as Record<string, string>;
+    return groups.groupView(String(req.params.code), q.name ? Guest.parse({ name: q.name, diet: q.diet, allergens: q.allergens ?? [] }) : undefined);
+  }));
+  app.post("/api/groups/:code/items", h(async (req) => {
+    const b = Guest.extend({ dish_id: z.string().max(20), quantity: z.number().int().min(0).max(10) }).parse(req.body);
+    return groups.addGuestItem(String(req.params.code), b, c.dishId(b.dish_id), b.quantity);
+  }));
+
   // Genie web app (built into web/dist); non-API GETs fall back to index.html for client routes.
   const web = path.resolve("web/dist");
   app.use(express.static(web));
@@ -97,6 +110,7 @@ export function createApp() {
   }));
   app.get("/api/restaurants", h(async (req) => c.searchRestaurants(req.user, SearchQ.parse(req.query))));
   app.get("/api/restaurants/:id/menu", h(async (req) => c.getMenu(req.user, c.restaurantId(req.params.id))));
+  app.post("/api/groups", h(async (req) => groups.createGroupLink(req.user, z.object({ restaurant_id: z.string().max(10).optional() }).parse(req.body ?? {}).restaurant_id)));
   app.get("/api/suggestions", h(async (req) => suggestForNow(req.user)));
   app.get("/api/cart", h(async (req) => c.viewCart(req.user)));
   app.post("/api/cart/items", h(async (req) => {

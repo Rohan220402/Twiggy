@@ -37,7 +37,7 @@ test("exposes the 8 required tools (+ suggest_for_now bonus) with input and outp
   const { client } = await connect({ diet: "veg" });
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(),
-    ["add_to_cart", "cancel_order", "get_menu", "place_order", "preview_order", "search_restaurants", "suggest_for_now", "track_order", "view_cart"]);
+    ["add_to_cart", "cancel_order", "create_group_link", "get_menu", "place_order", "preview_order", "search_restaurants", "suggest_for_now", "track_order", "view_cart"]);
   for (const t of tools) assert.ok(t.inputSchema && t.outputSchema, `${t.name} schemas`);
   await client.close();
 });

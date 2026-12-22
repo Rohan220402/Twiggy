@@ -5,10 +5,11 @@ import { AnimatePresence, motion } from "motion/react";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { CloudRain, Sun, Cloud, Snowflake } from "lucide-react";
+import { Users } from "lucide-react";
 import { ArrowUp, Check, ChevronDown, CircleAlert, LoaderCircle, LogOut, ShieldCheck, Square, ShoppingBag, Bike, ChefHat, Package, Home, Receipt } from "lucide-react";
 import { api, getToken, inr, type Cart, type Me, type Order } from "./api";
 import { PHOTOS, img } from "./photos";
-import { VoiceButton } from "./Voice";
+import { VoiceButton, SpeakToggle, speak, stopSpeaking } from "./Voice";
 
 type Meta = { latency_ms: number; input_tokens: number; output_tokens: number; cost_usd: number };
 type Msg = UIMessage<Meta>;
@@ -73,17 +74,33 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
   const [wide, setWide] = useState(() => matchMedia("(min-width: 1024px)").matches);
   useEffect(() => { const q = matchMedia("(min-width: 1024px)"); const f = () => setWide(q.matches); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
   const [sheet, setSheet] = useState(false);
+  // While a group link is out, friends change the cart from their phones: refresh it every 5 s.
+  const [groupOpen, setGroupOpen] = useState(false);
+  useEffect(() => { if (!groupOpen) return; const t = setInterval(() => api<Cart>("/api/cart").then(setCart).catch(() => {}), 5000); return () => clearInterval(t); }, [groupOpen]);
   useEffect(() => { if (preview || orderId) setSheet(true); }, [preview, orderId]);
-  const panels = <>{orderId && <Tracking id={orderId} />}<CartPanel cart={cart} preview={preview} busy={busy} onConfirm={() => send("Yes, place it")} onChange={() => { setSheet(false); inputRef.current?.focus(); }} /></>;
+  const panels = <>{orderId && <Tracking id={orderId} />}<CartPanel cart={cart} preview={preview} busy={busy} onConfirm={() => send("Yes, place it")} onChange={() => { setSheet(false); inputRef.current?.focus(); }} onLink={() => setGroupOpen(true)} /></>;
   const itemCount = cart?.items.reduce((n, i) => n + i.qty, 0) ?? 0;
 
-  const send = (text: string) => { if (!text.trim() || busy) return; sendMessage({ text }); setInput(""); };
+  const send = (text: string) => { if (!text.trim() || busy) return; stopSpeaking(); sendMessage({ text }); setInput(""); };
+
+  // Voice out: a reply is read aloud when the user asked by voice, or always if the speaker toggle is on.
+  const [talk, setTalk] = useState(() => localStorage.getItem("genie.talk") === "1");
+  const voiceTurn = useRef(false), wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && status === "ready") {
+      const last = messages[messages.length - 1];
+      if (last?.role === "assistant" && (talk || voiceTurn.current)) speak(last.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join(" "));
+      voiceTurn.current = false;
+    }
+    wasBusy.current = busy;
+  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="h-dvh flex flex-col overflow-hidden">
       <header className="flex items-center gap-4 px-5 h-14 border-b border-ash shrink-0">
         <a href="/" className="font-display text-xl whitespace-nowrap"><span className="text-saffron italic">Genie</span> <span className="hidden sm:inline text-muted text-sm font-sans">by Twiggy</span></a>
         <div className="flex-1" />
+        <SpeakToggle on={talk} onChange={(on) => { setTalk(on); localStorage.setItem("genie.talk", on ? "1" : "0"); }} />
         {me && <ProfileChip me={me} onSaved={(m) => { setMe(m); api<Cart>("/api/cart").then(setCart).catch(() => {}); }} />}
         <button onClick={onSignOut} className="text-muted hover:text-cream p-2 cursor-pointer" aria-label="Sign out" title="Switch profile"><LogOut size={16} /></button>
       </header>
@@ -123,7 +140,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
               <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={wide ? "Tell Genie what you're craving…  ( / to focus )" : "Craving something?"}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
                 className="flex-1 min-w-0 resize-none bg-transparent px-3 py-2 outline-none focus-visible:outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
-              <VoiceButton disabled={busy} onText={setInput} onFinal={(t) => send(t)} />
+              <VoiceButton disabled={busy} onText={setInput} onFinal={(t) => { voiceTurn.current = true; send(t); }} />
               {busy
                 ? <button type="button" onClick={stop} className="size-10 grid place-items-center rounded-xl bg-ash text-cream cursor-pointer" aria-label="Stop"><Square size={14} /></button>
                 : <button disabled={!input.trim()} className="size-10 grid place-items-center rounded-xl bg-saffron text-ink disabled:opacity-30 cursor-pointer" aria-label="Send"><ArrowUp size={18} /></button>}
@@ -309,7 +326,27 @@ function ToolReceipt({ p }: { p: DynamicToolUIPart }) {
   );
 }
 
-function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | null; preview: any; busy: boolean; onConfirm: () => void; onChange: () => void }) {
+// Group order by link: the host shares /join/<code>; friends add their own dishes, which show up here with their names.
+function Invite({ onLink }: { onLink: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  async function make() {
+    try {
+      const g = await api<{ path: string }>("/api/groups", { method: "POST", body: "{}" });
+      const u = location.origin + g.path; setUrl(u); onLink();
+      if (navigator.share) await navigator.share({ title: "Add your food to our order", url: u }).catch(() => {});
+      else { await navigator.clipboard?.writeText(u).catch(() => {}); toast.success("Link copied. Friends' dishes will appear here."); }
+    } catch (e) { toast.error((e as Error).message); }
+  }
+  if (url) return (
+    <div className="mt-3 rounded-xl border border-saffron/30 bg-saffron/5 p-3 text-xs">
+      <div className="text-saffron font-mono uppercase tracking-widest mb-1 flex items-center gap-1.5"><Users size={12} /> Group link · 3 hours</div>
+      <button onClick={() => { navigator.clipboard?.writeText(url); toast.success("Copied"); }} className="break-all text-left text-cream/80 underline cursor-pointer">{url}</button>
+      <p className="text-muted mt-1">Friends add their own dishes, checked against their own diet and allergies. You place the order.</p>
+    </div>);
+  return <button onClick={make} className="mt-3 inline-flex items-center gap-1.5 text-xs text-saffron hover:underline cursor-pointer"><Users size={13} /> Invite friends to add their own</button>;
+}
+
+function CartPanel({ cart, preview, busy, onConfirm, onChange, onLink }: { cart: Cart | null; preview: any; busy: boolean; onConfirm: () => void; onChange: () => void; onLink: () => void }) {
   if (!cart) return <div className="rounded-2xl h-40 shimmer" />;
   const pct = Math.min(100, (cart.total / cart.budget) * 100);
   const bar = cart.total > cart.budget ? "bg-chili" : pct > 80 ? "bg-turmeric" : "bg-saffron";
@@ -325,6 +362,7 @@ function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | 
       <div className="p-5">
         <div className="flex items-center gap-2 text-muted text-xs font-mono uppercase tracking-widest">{preview ? <Receipt size={13} /> : <ShoppingBag size={13} />}{preview ? "Order preview" : "Your cart"}</div>
         {cart.restaurant && <h3 className="font-display text-2xl mt-2">{cart.restaurant.name}</h3>}
+        {cart.restaurant && !preview && <Invite onLink={onLink} />}
         {!cart.items.length && <p className="text-muted text-sm mt-3">Empty. Genie will fill it as you talk.</p>}
         <ul className="mt-4 space-y-2">
           <AnimatePresence initial={false}>

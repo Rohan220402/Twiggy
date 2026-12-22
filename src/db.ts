@@ -68,7 +68,10 @@ alter table confirmations add column if not exists high_value_asked boolean not 
 create table if not exists orders (
   id serial primary key, user_id int not null references users on delete cascade, restaurant_id text not null references restaurants,
   items jsonb not null, total int not null, eta_minutes int not null, prep_minutes int not null default 0, cancelled_at timestamptz, created_at timestamptz not null default now());
-create index if not exists orders_user on orders(user_id)`;
+create index if not exists orders_user on orders(user_id);
+create table if not exists group_links (
+  code text primary key, user_id int not null references users on delete cascade, restaurant_id text not null references restaurants,
+  expires_at timestamptz not null)`;
 
 // Upsert on every boot: the cleaned data is deterministic, so a cleaning fix (e.g. the "nuts" allergen) reaches prod on redeploy.
 async function seed() {
