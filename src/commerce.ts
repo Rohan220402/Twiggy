@@ -45,7 +45,25 @@ const getIndexes = () => (indexes ??= (async () => {
            restaurants: new FuzzyIndex(r.rows.map((x) => ({ id: x.id, text: x.name }))) };
 })());
 
-export async function searchRestaurants(u: User, a: SearchArgs) {
+export async function searchRestaurants(u: User, a: SearchArgs): Promise<any> {
+  const found = await searchOnce(u, a);
+  if (found.results.length) return found;
+  // Nothing matched. Models then tend to INVENT a "closest option" (seen live: a paneer pulao and a restaurant that do not exist).
+  // So the server returns real nearest options instead: same safety rules, the user's soft limits relaxed, each labelled.
+  const soft = ["max_price", "max_eta_minutes", "min_spice", "max_spice", "min_rating"] as const;
+  const relaxed = soft.filter((k) => a[k] != null);
+  if (relaxed.length) {
+    const near = await searchOnce(u, { ...a, ...Object.fromEntries(relaxed.map((k) => [k, undefined])), limit: 3 });
+    if (near.results.length)
+      return { ...found, relaxed_limits: [...relaxed], closest_outside_your_limits: near.results,
+        message: `Nothing matches all limits. closest_outside_your_limits are real dishes that break: ${relaxed.join(", ")}. Offer them only by saying which limit they break.` };
+  }
+  return { ...found, message: a.query
+    ? `No "${a.query}" in ${found.city} for this profile. Do not suggest any dish a tool did not return; offer to search for something else.`
+    : `No dishes match in ${found.city} for this profile and filters. Do not invent options; ask the user to change something.` };
+}
+
+async function searchOnce(u: User, a: SearchArgs) {
   const city = a.city ?? u.city;
   const { rows: rs } = await query("select * from restaurants where lower(city)=lower($1)", [city]);
   const { rows: ds } = await query(

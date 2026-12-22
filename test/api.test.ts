@@ -153,3 +153,19 @@ test("cities: unknown city is a 400, other-city restaurants can't be ordered fro
   const r = await call("POST", "/api/cart/items", t, { dish_id: far.id, quantity: 1 });
   assert.equal(r.body.error, "OUT_OF_DELIVERY_AREA");
 });
+
+test("no match: server returns real nearest options or a plain 'not here' message, never an empty silence", async () => {
+  const t = await evalUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+  const tight = (await call("GET", "/api/restaurants?query=dosa&max_price=50", t)).body; // nothing costs <= ₹50
+  assert.equal(tight.results.length, 0);
+  assert.deepEqual(tight.relaxed_limits, ["max_price"]);
+  assert.ok(tight.closest_outside_your_limits.length > 0 && /max_price/.test(tight.message));
+  for (const r of tight.closest_outside_your_limits) for (const d of r.matching_dishes) {
+    const truth = (await query("select allergens, diet from dishes where id=$1", [d.id])).rows[0];
+    assert.ok(truth.diet === "veg" && !truth.allergens.includes("peanut")); // relaxing limits never relaxes safety
+  }
+  const none = (await call("GET", "/api/restaurants?query=paneer%20biryani", t)).body; // not on any Bengaluru menu
+  assert.equal(none.results.length, 0);
+  assert.equal(none.closest_outside_your_limits, undefined);
+  assert.match(none.message, /No "paneer biryani" in Bengaluru/);
+});
