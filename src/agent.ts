@@ -103,6 +103,14 @@ export function budgetConsent(msgs: UIMessage[], budget: number): number | null 
   return null;
 }
 
+// The tightest price the user stated in their own words ("under 150", "150 ke andar", "below ₹300"); null if none.
+export function userPriceLimit(msgs: UIMessage[]): number | null {
+  const found = msgs.filter((m) => m.role === "user").map(textOf).flatMap((t) =>
+    [...t.replace(/,/g, "").matchAll(/(?:under|below|within|upto|up to|less than|max(?:imum)?)\s*(?:₹|rs\.?\s*)?(\d{2,6})|(\d{2,6})\s*(?:ke andar|se kam|tak)/gi)]
+      .map((m) => Number(m[1] ?? m[2])));
+  return found.length ? Math.min(...found) : null;
+}
+
 // "spicy" must become a spice filter even when the model forgets (seen on flash-lite: max_spice=3, which filters nothing).
 export function spiceFor(text: string): { min_spice?: number; max_spice?: number } {
   if (/\b(not|no|less|kam)\s+(spicy|teekha|tikha)|\bmild\b|\bbland\b|\bfeeka\b/i.test(text)) return { max_spice: 1 };
@@ -151,10 +159,16 @@ export async function chatHandler(req: Request, res: Response, user: User, token
     return search.execute!({ ...args, min_spice, max_spice }, o);
   } };
   const preview = tools.preview_order;
-  if (preview) tools.preview_order = { ...preview, execute: (args: any, o: any) =>
-    args.allow_over_budget && budgetConsent(messages, user.budget) == null
-      ? blocked("NEEDS_BUDGET_OK", `The user hasn't agreed to go over their ₹${user.budget} budget. Tell them the total and ask, or pick something cheaper.`)
-      : preview.execute!(args, o) };
+  if (preview) tools.preview_order = { ...preview, execute: async (args: any, o: any) => {
+    if (args.allow_over_budget && budgetConsent(messages, user.budget) == null)
+      return blocked("NEEDS_BUDGET_OK", `The user hasn't agreed to go over their ₹${user.budget} budget. Tell them the total and ask, or pick something cheaper.`);
+    const out: any = await preview.execute!(args, o);
+    // Code, not prompt (eval #34): if the user named a price and this preview is above it, the result itself says so.
+    const limit = userPriceLimit(messages), total = out?.structuredContent?.cart?.total;
+    if (limit != null && total > limit)
+      out.content = [...(out.content ?? []), { type: "text", text: `NOTE FOR THE ASSISTANT: total ₹${total} is ₹${total - limit} above the ₹${limit} the user asked for. Say this plainly in the preview before asking to place.` }];
+    return out;
+  } };
 
   const providers: Record<string, ((id: string) => unknown) | null> = {
     google: process.env.GEMINI_API_KEY ? createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY }) : null,

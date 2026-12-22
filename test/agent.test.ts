@@ -53,3 +53,11 @@ test("older bulky tool results are stubbed; latest turn and cart/preview results
   const out = JSON.stringify(compactHistory(msgs));
   assert.ok(!out.includes("BIG1") && out.includes("CONF") && out.includes("BIG2"));
 });
+
+import { userPriceLimit } from "../src/agent.js";
+test("the user's own price limit is read from their words (tightest wins)", () => {
+  assert.equal(userPriceLimit([user("a dessert under 150")]), 150);
+  assert.equal(userPriceLimit([user("kuch spicy 300 ke andar")]), 300);
+  assert.equal(userPriceLimit([user("biryani below ₹400"), user("actually under 250")]), 250);
+  assert.equal(userPriceLimit([user("biryani for 2")]), null);
+});
