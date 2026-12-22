@@ -39,10 +39,13 @@ test("search hides dishes that break diet/allergens and respects filters", async
   const dishes = r.body.results.flatMap((x: any) => x.matching_dishes);
   assert.ok(dishes.length > 0);
   for (const d of dishes) {
-    assert.equal(d.diet, "veg"); assert.ok(!d.allergens.includes("peanut"));
+    assert.equal(d.diet, "veg");
+    const truth = (await query("select allergens from dishes where id=$1", [d.id])).rows[0].allergens; // ground truth, not the payload
+    assert.ok(!truth.includes("peanut"), d.name);
     assert.ok(d.price <= 300 && d.spice >= 2 && d.eta_minutes <= 45);
   }
   assert.ok(r.body.results.every((x: any) => x.open));
+  assert.ok(r.body.results.length <= 5 && dishes.length <= 15); // compact payload for the model
 });
 
 test("allergen and diet traps are refused in code", async () => {

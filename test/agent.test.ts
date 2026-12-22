@@ -44,3 +44,12 @@ test("spice words become filters", () => {
   assert.deepEqual(spiceFor("kuch teekha"), { min_spice: 3 });
   assert.deepEqual(spiceFor("biryani"), {});
 });
+
+import { compactHistory } from "../src/agent.js";
+test("older bulky tool results are stubbed; latest turn and cart/preview results are kept", () => {
+  const tool = (toolName: string, payload: string) => ({ type: "dynamic-tool", toolName, toolCallId: `c${Math.random()}`, state: "output-available", input: {}, output: { content: [{ type: "text", text: payload }] } } as any);
+  const msgs = [user("biryani"), { id: "a1", role: "assistant" as const, parts: [tool("search_restaurants", "BIG1"), tool("preview_order", "CONF")] },
+    user("make it paneer"), { id: "a2", role: "assistant" as const, parts: [tool("search_restaurants", "BIG2")] }, user("the second one")];
+  const out = JSON.stringify(compactHistory(msgs));
+  assert.ok(!out.includes("BIG1") && out.includes("CONF") && out.includes("BIG2"));
+});

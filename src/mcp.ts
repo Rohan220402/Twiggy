@@ -55,11 +55,12 @@ function buildServer(user: auth.User) {
       min_rating: z.number().min(0).max(5).optional(),
       max_eta_minutes: z.number().int().positive().optional().describe("Max delivery time"),
       min_spice: z.number().int().min(0).max(5).optional().describe("0 none .. 5 very hot; spicy = 3+"), max_spice: z.number().int().min(0).max(5).optional().describe("mild = max 1"),
-      limit: z.number().int().min(1).max(25).optional(),
+      limit: z.number().int().min(1).max(25).optional().describe("Restaurants to return, default 5"),
     },
-    { city: z.string(), applied_profile: z.object({ diet: z.string(), allergens: z.array(z.string()) }), ranking: z.string(),
-      results: z.array(z.object({ id: z.string().describe("Restaurant id, e.g. R001"), name: z.string(), cuisine: z.string(), rating: z.number(), open: z.boolean(), open_hours: z.string(),
-        distance_km: z.number(), eta_minutes: z.number(), best_rank_score: z.number(), matching_dishes: z.array(DishOut), ...Untrusted })) },
+    { city: z.string(), applied_profile: z.object({ diet: z.string(), allergens: z.array(z.string()) }), ranking: z.string(), _note: z.string(),
+      results: z.array(z.object({ id: z.string().describe("Restaurant id, e.g. R001"), name: z.string(), cuisine: z.string(), rating: z.number(), open: z.boolean(),
+        distance_km: z.number(), best_rank_score: z.number(), description_untrusted: Untrusted.description_untrusted,
+        matching_dishes: z.array(DishOut.omit({ jain: true, allergens: true })).describe("Top 3 safe dishes for this user, best first; get_menu for all") })) },
     (a) => c.searchRestaurants(user, a), { readOnlyHint: true });
 
   tool("get_menu", "Full menu of one restaurant. Each dish says whether this user can order it (orderable) and why not (blocked_reason).",

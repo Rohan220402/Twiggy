@@ -5,16 +5,17 @@ import type { Request, Response } from "express";
 import { streamText, stepCountIs, convertToModelMessages, toUIMessageStream, pipeUIMessageStreamToResponse, type UIMessage, type LanguageModel } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
+import { createCerebras } from "@ai-sdk/cerebras";
 import { createMCPClient } from "@ai-sdk/mcp";
 import type { User } from "./auth.js";
 import { listOrders } from "./commerce.js";
 
 // Model chain across providers' FREE tiers. Each model has its own daily quota, so when one runs out (or is overloaded) the
-// next answers. Order = quality then capacity: Gemini 3 Flash (best tool use, 20/day) -> Groq GPT-OSS 120B (fast, larger free
-// limits; only if GROQ_API_KEY is set) -> Gemini 3.5 Flash-Lite (500/day) -> Gemini Flash latest (slow last resort).
+// next answers. Order = quality then capacity: Gemini 3 Flash (best tool use, 20/day) -> Cerebras then Groq, both GPT-OSS 120B
+// (fast; each joins only if its key is set; Groq free = 8k tokens/min) -> Gemini 3.5 Flash-Lite (500/day) -> Gemini Flash latest.
 // GENIE_MODEL pins one entry for evals, e.g. "groq:openai/gpt-oss-120b" or "gemini-3.5-flash-lite".
 const CHAIN = process.env.GENIE_MODEL ? [process.env.GENIE_MODEL]
-  : ["google:gemini-3-flash-preview", "groq:openai/gpt-oss-120b", "google:gemini-3.5-flash-lite", "google:gemini-flash-latest"];
+  : ["google:gemini-3-flash-preview", "cerebras:gpt-oss-120b", "groq:openai/gpt-oss-120b", "google:gemini-3.5-flash-lite", "google:gemini-flash-latest"];
 const MAX_STEPS = 8;
 // ponytail: list prices (USD / 1M tokens) for the cost column; update if Google changes them.
 const PRICE = { in: 0.5, out: 3 };
@@ -108,10 +109,20 @@ export function spiceFor(text: string): { min_spice?: number; max_spice?: number
 
 const blocked = (error: string, message: string) => Promise.resolve({ isError: true, content: [{ type: "text", text: JSON.stringify({ error, message: `Blocked by Genie: ${message}` }) }] });
 
+// Every turn resends the whole conversation. Big read-only results from OLDER turns (search, menu) are replaced by a stub;
+// the latest assistant message stays whole (so "the second one" still resolves) and cart/preview/order results are always kept.
+const BULKY = new Set(["search_restaurants", "get_menu"]);
+export function compactHistory(msgs: UIMessage[]): UIMessage[] {
+  let last = -1; msgs.forEach((m, i) => { if (m.role === "assistant") last = i; });
+  return msgs.map((m, i) => m.role !== "assistant" || i === last ? m : { ...m, parts: m.parts.map((p: any) =>
+    p.type === "dynamic-tool" && BULKY.has(p.toolName) && p.state === "output-available"
+      ? { ...p, output: { content: [{ type: "text", text: "(older result omitted to save context; call the tool again if needed)" }] } } : p) });
+}
+
 export async function chatHandler(req: Request, res: Response, user: User, token: string) {
   const { messages } = req.body as { messages: UIMessage[] };
   if (!Array.isArray(messages) || messages.length === 0) return res.status(400).json({ error: "VALIDATION", message: "messages required" });
-  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) return res.status(503).json({ error: "NO_MODEL", message: "Set GEMINI_API_KEY or GROQ_API_KEY" });
+  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY && !process.env.CEREBRAS_API_KEY) return res.status(503).json({ error: "NO_MODEL", message: "Set GEMINI_API_KEY, CEREBRAS_API_KEY or GROQ_API_KEY" });
 
   const t0 = Date.now();
   const mcp = await createMCPClient({ transport: { type: "http", url: `http://127.0.0.1:${process.env.PORT ?? 3000}/mcp`, headers: { Authorization: `Bearer ${token}` } } });
@@ -138,6 +149,7 @@ export async function chatHandler(req: Request, res: Response, user: User, token
   const providers: Record<string, ((id: string) => unknown) | null> = {
     google: process.env.GEMINI_API_KEY ? createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY }) : null,
     groq: process.env.GROQ_API_KEY ? createGroq({ apiKey: process.env.GROQ_API_KEY }) : null,
+    cerebras: process.env.CEREBRAS_API_KEY ? createCerebras({ apiKey: process.env.CEREBRAS_API_KEY }) : null,
   };
   const models = CHAIN.map((e) => (e.includes(":") ? e.split(/:(.*)/s) : ["google", e]))
     .filter(([p]) => providers[p]).map(([p, id]) => providers[p]!(id) as any);
@@ -148,7 +160,7 @@ export async function chatHandler(req: Request, res: Response, user: User, token
     stopWhen: stepCountIs(MAX_STEPS),
     // Last step is text-only: an eval run showed the model searching 8 times and ending with no answer at all.
     prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: "none" } : undefined),
-    system: system(user, await usualFor(user)), messages: await convertToModelMessages(messages.slice(-20)),
+    system: system(user, await usualFor(user)), messages: await convertToModelMessages(compactHistory(messages.slice(-20))),
     onFinish: () => mcp.close(), onError: () => mcp.close(),
   });
   pipeUIMessageStreamToResponse({

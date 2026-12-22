@@ -74,7 +74,10 @@ Measured (`test/search.test.ts`): one typo in every dish name → **recall@1 97.
 
 - Same MCP server as external assistants (loopback with the user's token) → the web app proves the MCP path.
 - Code-side checks: consent tied to a seen preview; over-budget only with the user's words; spice words → filters (stricter wins).
-- Model chain across 3 free-tier quotas (3-flash → 3.5-flash-lite → flash-latest), 10-min skip after a quota error, low thinking effort.
+- **Model chain across providers' free tiers**: Gemini 3 Flash → Cerebras GPT-OSS 120B → Groq GPT-OSS 120B → Gemini 3.5 Flash-Lite → Gemini Flash latest. Each joins only if its key is set; a rate-limited model is skipped for 1 min (per-minute limits) or 10 min (daily quotas). Why: every free quota is small (Gemini 3 Flash: 20/day; Groq: 8k tokens/min), independent pools multiply capacity without billing.
+- **Measured**: Groq turn 1.5 s single-step vs Gemini 10-30 s; but Groq free = ~1 turn/min before trimming. Groq once asked "Shall I place it?" without a preview → prompt rule "never ask before a confirmation_id exists" (the code gate would have blocked the order anyway).
+- **Token budget**: search payload 10.2 KB → 3.1 KB (-70%: top 5 restaurants x 3 dishes, no fields the model doesn't use for picking, untrusted-text warning once); older search/menu results in history replaced by a stub (), latest turn and cart/preview/order results kept. Why: tokens are the binding limit on free tiers and they also drive latency.
+- Why not Hugging Face: free inference credit is a few cents/month; self-hosting needs a GPU; small CPU models are poor at tool calling.
 - Memory: last 5 orders in the system prompt ("the usual").
 
 ## MCP (`src/mcp.ts`)
