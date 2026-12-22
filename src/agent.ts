@@ -155,7 +155,7 @@ export async function chatHandler(req: Request, res: Response, user: User, token
   const result = streamText({
     model: models.reduceRight((next, m) => withFallback(m, next)), maxRetries: 1, tools,
     // Low thinking effort: tool routing doesn't need long reasoning (cut output from 2,373 to 219 tokens per turn).
-    providerOptions: { google: { thinkingConfig: { thinkingLevel: "low" } }, groq: { reasoningEffort: "low" } },
+    providerOptions: { google: { thinkingConfig: { thinkingLevel: "low" } }, groq: { reasoningEffort: "low", reasoningFormat: "hidden" } }, // hidden: GPT-OSS otherwise leaks its thinking into the reply
     stopWhen: stepCountIs(MAX_STEPS),
     // Last step is text-only: an eval run showed the model searching 8 times and ending with no answer at all.
     prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: "none" } : undefined),
