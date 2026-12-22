@@ -63,6 +63,8 @@ create table if not exists cart_items (
 create table if not exists confirmations (
   id text primary key, user_id int not null references users on delete cascade, cart_hash text not null, total int not null,
   expires_at timestamptz not null, used boolean not null default false);
+alter table confirmations add column if not exists allow_over_budget boolean not null default false;
+alter table confirmations add column if not exists high_value_asked boolean not null default false;
 create table if not exists orders (
   id serial primary key, user_id int not null references users on delete cascade, restaurant_id text not null references restaurants,
   items jsonb not null, total int not null, eta_minutes int not null, prep_minutes int not null default 0, cancelled_at timestamptz, created_at timestamptz not null default now());

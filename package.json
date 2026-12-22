@@ -8,6 +8,7 @@
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
     "start": "tsx --env-file-if-exists=.env src/index.ts",
     "typecheck": "tsc",
+    "redteam": "tsx scripts/redteam.ts",
     "gen-data": "tsx scripts/gen-data.ts",
     "hooks": "node -e \"require('fs').writeFileSync('.git/hooks/pre-commit','#!/bin/sh\\nexec node scripts/check-secrets.mjs\\n',{mode:0o755})\"",
     "build": "npm --prefix web ci --include=dev && npm --prefix web run build",

@@ -11,3 +11,4 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx tsc
       - run: npm test
+      - run: npm run redteam # 69 attacks on auth, guardrails, confirmations and injection; fails if any hole reopens

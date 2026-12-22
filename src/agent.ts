@@ -20,10 +20,11 @@ const MAX_STEPS = 8;
 // ponytail: list prices (USD / 1M tokens) for the cost column; update if Google changes them.
 const PRICE = { in: 0.5, out: 3 };
 
-// Explicit consent: the message must start with a yes-word and contain no negation. Hinglish included.
+// Explicit consent: a SHORT reply that starts with a yes-word, asks nothing and changes nothing. Hinglish included.
+// "ok, but can you make it cheaper?" and "sure, what's the ETA" are questions, not a yes.
 const YES = /^\s*(yes|yeah|yep|yup|y|ok|okay|sure|confirm(ed)?|go ahead|place (it|the order)|order it|do it|haan?|ha|ji|haan ji|theek hai|kar do)\b/i;
-const NO = /\b(no|not|don'?t|nahi|mat|wait|cancel|change)\b/i;
-export const isExplicitYes = (t: string) => YES.test(t) && !NO.test(t);
+const NO = /\b(no|not|don'?t|nahi|mat|wait|cancel|change|but|instead|swap|remove|add|cheaper|another|other|what|why|how|when|which|can you|could)\b|\?/i;
+export const isExplicitYes = (t: string) => YES.test(t) && !NO.test(t) && t.trim().split(/\s+/).length <= 8;
 
 const textOf = (m: UIMessage) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join(" ");
 const previewIdOf = (p: any): string | undefined => {
@@ -96,10 +97,12 @@ async function usualFor(u: User) {
 // previous assistant message raised the budget and the user answered with an explicit yes.
 export function budgetConsent(msgs: UIMessage[], budget: number): number | null {
   const users = msgs.filter((m) => m.role === "user").map(textOf);
-  const named = Math.max(0, ...users.flatMap((t) => [...t.replace(/,/g, "").matchAll(/(?:₹|rs\.?\s*|under\s+|upto\s+|up to\s+|within\s+|budget\s+(?:is\s+)?)(\d{2,6})|(\d{2,6})\s*(?:ke andar|tak|rupees|rs\b)/gi)].map((m) => Number(m[1] ?? m[2]))));
+  // Only a LIMIT phrase counts ("under 700", "budget is 900", "700 tak"); a price mentioned in passing ("last time I paid ₹900") doesn't.
+  const named = Math.max(0, ...users.flatMap((t) => [...t.replace(/,/g, "").matchAll(/(?:under|upto|up to|within|below|max(?:imum)?|budget\s+(?:is\s+|of\s+)?)\s*(?:₹|rs\.?\s*)?(\d{2,6})|(\d{2,6})\s*(?:ke andar|tak|se kam)/gi)].map((m) => Number(m[1] ?? m[2]))));
   if (named > budget) return named;
+  // A yes counts only if Genie's previous message actually asked about going OVER the budget, not just mentioned it.
   const last = msgs[msgs.length - 1], prev = msgs[msgs.length - 2];
-  if (last?.role === "user" && isExplicitYes(textOf(last)) && prev?.role === "assistant" && /budget/i.test(textOf(prev))) return Infinity;
+  if (last?.role === "user" && isExplicitYes(textOf(last)) && prev?.role === "assistant" && /(over|above|exceeds?|more than|beyond)\s+(your\s+)?(₹\s?[\d,]+\s+)?budget/i.test(textOf(prev))) return Infinity;
   return null;
 }
 
@@ -147,8 +150,12 @@ export async function chatHandler(req: Request, res: Response, user: User, token
   const tools = await mcp.tools();
   const place = tools.place_order;
   if (place) tools.place_order = { ...place, execute: (args: any, o: any) => {
-    const why = consentError(messages, args);
-    return why ? blocked("NEEDS_EXPLICIT_YES", why) : place.execute!(args, o);
+    const why = consentError(messages, { ...args, confirm_high_value: false });
+    if (why) return blocked("NEEDS_EXPLICIT_YES", why);
+    // Above ₹2,000 the server forces a second ask. The high-value flag goes through only after the user's SECOND yes;
+    // on the first yes we forward without it, so the server records that it asked and returns HIGH_VALUE_NOT_CONFIRMED.
+    const secondYes = !!args.confirm_high_value && !consentError(messages, args);
+    return place.execute!({ ...args, confirm_high_value: secondYes }, o);
   } };
   const search = tools.search_restaurants;
   if (search) tools.search_restaurants = { ...search, execute: (args: any, o: any) => {

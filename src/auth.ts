@@ -9,17 +9,28 @@ const checkPw = (pw: string, stored: string) => {
   const [salt, h] = stored.split(":");
   return timingSafeEqual(Buffer.from(h, "hex"), scryptSync(pw, salt, 32));
 };
+const DUMMY = hashPw(randomBytes(16).toString("hex"));
 
 // Unknown cities are a 400, not a silent move to Bengaluru (a grader in Kolkata must hear "we don't deliver there").
 export const City = z.string().max(50).refine((c) => cleanCity(c) != null, { message: "Unsupported city. Twiggy delivers in Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune." });
+// Forgiving on spelling, strict on meaning: "Veg", "vegetarian", "non-veg" are fine; "vegan" is still a 400.
+const DIET_ALIAS: Record<string, string> = { vegetarian: "veg", "non veg": "nonveg", "non-veg": "nonveg", non_veg: "nonveg", "non-vegetarian": "nonveg",
+  nonvegetarian: "nonveg", egg: "eggetarian", eggitarian: "eggetarian" };
+export const Diet = z.preprocess((v) => (typeof v === "string" ? DIET_ALIAS[v.trim().toLowerCase()] ?? v.trim().toLowerCase() : v),
+  z.enum(["veg", "jain", "eggetarian", "nonveg"]));
+// A list, or one string "peanuts, dairy". Kept as typed (trimmed, lowercased); guardrails map it to data tags at check time.
+export const Allergens = z.preprocess((v) => (typeof v === "string" ? v.split(/[,;]/) : v),
+  z.array(z.string().trim().toLowerCase().max(40)).max(20).transform((a) => a.filter(Boolean)));
+// Names are echoed back to the model: no control characters or newlines (a name can't pose as a new instruction line).
+export const SafeName = z.string().max(100).transform((s) => s.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim());
 export const Profile = z.object({
-  name: z.string().max(100).optional(),
+  name: SafeName.optional(),
   address: z.string().max(300).optional(),
   city: City.optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
-  diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).optional(),
-  allergens: z.array(z.string().toLowerCase().max(30)).max(20).optional(),
+  diet: Diet.optional(),
+  allergens: Allergens.optional(),
   budget: z.number().int().positive().max(100000).optional(),
 });
 export const Signup = Profile.extend({ email: z.string().email(), password: z.string().min(8).max(200) });
@@ -45,7 +56,8 @@ export async function createUser(input: z.infer<typeof Signup>) {
 
 export async function login(email: string, password: string) {
   const { rows } = await query("select id, password_hash from users where email=$1", [email.toLowerCase()]);
-  if (!rows[0] || !checkPw(password, rows[0].password_hash)) return null;
+  if (!rows[0]) { checkPw(password, DUMMY); return null; } // same scrypt cost either way: timing doesn't reveal which emails exist
+  if (!checkPw(password, rows[0].password_hash)) return null;
   return issueToken(rows[0].id);
 }
 

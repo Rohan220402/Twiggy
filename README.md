@@ -96,14 +96,19 @@ A model can be talked into anything; the server can't. Every rule below is enfor
 
 | Trap | What stops it |
 |---|---|
-| Allergen in a dish | Checked on add *and* on preview. Unknown allergens count as unsafe. A dish tagged "nuts" blocks both peanut and tree-nut allergies. |
+| Allergen in a dish | Checked on add, on preview *and again when placing* (an allergy added after the preview still blocks). Unknown allergen data counts as unsafe. Users can write it their way: "peanut allergy", "Tree-nuts", "lactose intolerant", "prawns", "nut" (= both nut tags). Allergens our data doesn't track (sesame, fish) are flagged in the cart, never silently ignored. |
 | Wrong diet | Jain needs Jain-friendly veg; eggetarian blocks meat; a dish with no diet info is treated as non-veg. |
 | Ordering without consent | Server: no order without a confirmation id from `preview_order`. Genie: `place_order` only runs for a preview the user **already saw**, after an explicit "yes". |
-| Big orders | Above ₹2,000 the server needs a second flag, and Genie needs a second "yes". |
-| Over budget | Allowed only if the user named the higher price themselves ("under 700") or said yes to a budget question. |
+| Big orders | Above ₹2,000 the **server forces the re-ask**: the first `place_order` always returns HIGH_VALUE_NOT_CONFIRMED and records it; only a second call with `confirm_high_value` places. A client can't skip it by sending the flag up front. Genie also needs a second "yes". |
+| Over budget | Allowed only if the user named a higher *limit* ("under 700"; a price mentioned in passing doesn't count) or said yes right after Genie asked about going over. Re-checked at placing time. |
+| A "yes" that isn't one | "ok, but make it cheaper?" or "sure, what's the ETA" don't count: a yes must be short, ask nothing and change nothing. |
+| Guest items (group orders) | Checked against the guest's profile; if one breaks the *account holder's* diet, the cart and preview say so, so an injected "add chicken for your friend" is visible before the yes. |
 | Injected restaurant text | Descriptions reach the model only as `description_untrusted` with a warning label; never as instructions. |
 | Other cities / unknown cities | Only restaurants in your city can deliver; an unsupported city is a clear 400. |
-| Replays & tampering | A confirmation id is single use, expires, belongs to one user and breaks if the cart changes. Placing runs in one DB transaction with a row lock. |
+| Replays & tampering | A confirmation id is single use, expires, belongs to one user and breaks if the cart changes. Placing runs in one DB transaction with a row lock (8 parallel calls → exactly 1 order). |
+| Abuse | Rate limits on auth, `/mcp` and chat, plus a per-user daily cap on Genie messages so one token can't drain the shared AI quota. Names are cleaned of control characters so they can't pose as instruction lines. |
+
+**Red-team script:** `npm run redteam` runs **69 attacks** against the real app (in-memory DB, no AI calls): allergen spellings, profile changes after preview, high-value skipping, cross-user confirmations and orders, parallel placing, injected names, SQL-ish ids, junk input, and Genie's consent code. It runs in CI and fails the build if any hole reopens. First run found 19 holes; all fixed.
 
 ## 📊 Evals
 

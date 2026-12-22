@@ -5,12 +5,27 @@ export type Dish = { id: string; name: string; diet: "veg" | "egg" | "nonveg"; j
 
 export const HIGH_VALUE_LIMIT = 2000;
 
-// Synonyms users type vs. tags in the data.
-const ALIAS: Record<string, string> = {
-  peanuts: "peanut", groundnut: "peanut", nuts: "tree_nut", "tree nut": "tree_nut", "tree nuts": "tree_nut", cashew: "tree_nut",
-  almond: "tree_nut", milk: "dairy", lactose: "dairy", wheat: "gluten", eggs: "egg", prawn: "shellfish", shrimp: "shellfish", soya: "soy",
+// The only allergen tags the dataset has. Anything else a user names can't be checked: see untrackedAllergens.
+export const KNOWN_ALLERGENS = ["peanut", "tree_nut", "dairy", "gluten", "egg", "soy", "shellfish"];
+// What people type -> data tags. "nut" means BOTH nut tags (conservative), like a dish that just says "nuts".
+const ALIAS: Record<string, string[]> = {
+  groundnut: ["peanut"], nut: ["peanut", "tree_nut"], "tree nut": ["tree_nut"], cashew: ["tree_nut"], almond: ["tree_nut"], pistachio: ["tree_nut"],
+  walnut: ["tree_nut"], kaju: ["tree_nut"], badam: ["tree_nut"], milk: ["dairy"], lactose: ["dairy"], cheese: ["dairy"], paneer: ["dairy"], ghee: ["dairy"],
+  wheat: ["gluten"], maida: ["gluten"], atta: ["gluten"], prawn: ["shellfish"], shrimp: ["shellfish"], crab: ["shellfish"], lobster: ["shellfish"],
+  seafood: ["shellfish"], "shell fish": ["shellfish"], soya: ["soy"], soybean: ["soy"], anda: ["egg"],
 };
-export const normAllergen = (a: string) => ALIAS[a.trim().toLowerCase()] ?? a.trim().toLowerCase();
+// "Peanut allergy", "lactose intolerant", "dairy-free", "Tree-nuts", "allergic to prawns" -> data tags.
+export function allergenTags(a: string): string[] {
+  const k = a.toLowerCase().replace(/[_-]+/g, " ").replace(/\b(allerg(y|ies|ic)|intoleran(t|ce)|free|products?|to)\b/g, " ").replace(/\s+/g, " ").trim();
+  for (const c of [k, k.replace(/s$/, "")]) {
+    if (ALIAS[c]) return ALIAS[c];
+    if (KNOWN_ALLERGENS.includes(c.replace(/ /g, "_"))) return [c.replace(/ /g, "_")];
+  }
+  return k ? [k.replace(/ /g, "_")] : [];
+}
+export const normAllergen = (a: string) => allergenTags(a)[0] ?? "";
+// Allergens the user named that our data doesn't tag (e.g. sesame, fish): we can't promise a dish is free of them.
+export const untrackedAllergens = (list: string[]) => [...new Set(list.flatMap(allergenTags))].filter((t) => !KNOWN_ALLERGENS.includes(t));
 
 export function dietViolation(diet: User["diet"], d: Dish): string | null {
   if (diet === "nonveg") return null;
@@ -20,8 +35,7 @@ export function dietViolation(diet: User["diet"], d: Dish): string | null {
 }
 
 export function allergenViolation(userAllergens: string[], d: Dish): string | null {
-  // "nuts" in a profile means tree nuts AND peanuts: be conservative.
-  const mine = new Set(userAllergens.flatMap((a) => (a.trim().toLowerCase() === "nuts" ? ["peanut", "tree_nut"] : [normAllergen(a)])));
+  const mine = new Set(userAllergens.flatMap(allergenTags)); // "nuts" -> peanut AND tree_nut
   if (!mine.size) return null;
   if (d.allergens == null) return `${d.name} has no allergen information, so it can't be confirmed safe`;
   const hit = d.allergens.filter((a) => mine.has(a));

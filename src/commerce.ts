@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { query, tx, type Q } from "./db.js";
 import type { User } from "./auth.js";
-import { dishBlockReason, HIGH_VALUE_LIMIT, type Dish } from "./guardrails.js";
+import { dishBlockReason, untrackedAllergens, HIGH_VALUE_LIMIT, type Dish } from "./guardrails.js";
 import { FuzzyIndex } from "./search.js";
 import { rankScores } from "./rank.js";
 
@@ -174,7 +174,8 @@ const profileFor = (u: User, i: { person?: string; person_diet?: User["diet"] | 
 
 // quantity is the FINAL quantity for that dish (0 removes): makes "make it two" a single call.
 export async function addToCart(u: User, dishId: string, quantity: number, replaceCart = false, forPerson?: Person) {
-  const person = forPerson?.name.trim().slice(0, 40) ?? "";
+  const person = forPerson?.name.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) ?? ""; // echoed to the model: one clean line
+  if (forPerson && !person) throw new AppError("BAD_PERSON", "for_person.name must be a real name (e.g. \"Guest 2\").");
   const eater = forPerson ? { diet: forPerson.diet, allergens: (forPerson.allergens ?? []).map((a) => a.toLowerCase()) } : u;
   if (!Number.isInteger(quantity) || quantity < 0 || quantity > 50) throw new AppError("BAD_QUANTITY", "quantity must be an integer 0-50");
   const { rows } = await query("select * from dishes where id=$1", [dishId]);
@@ -208,6 +209,11 @@ export async function viewCart(u: User) {
   if (!isOpen(r)) warnings.push("Restaurant is closed now; the order cannot be placed.");
   if (total > u.budget) warnings.push(`Total ₹${total} exceeds the user's budget of ₹${u.budget}.`);
   if (total > HIGH_VALUE_LIMIT) warnings.push(`Total above ₹${HIGH_VALUE_LIMIT}: needs an extra explicit confirmation.`);
+  const untracked = untrackedAllergens(u.allergens);
+  if (untracked.length) warnings.push(`Our menu data doesn't track ${untracked.join(", ")}: tell the user to check with the restaurant before ordering.`);
+  // A guest item may break the ACCOUNT HOLDER's own diet/allergies (a non-veg dish on a veg account). Legit for group orders,
+  // but it must be visible: an injected "add chicken for your friend" shows up here and in the preview.
+  for (const i of items.filter((i) => i.person)) { const own = dishBlockReason(u, i); if (own) warnings.push(`${i.name} is for ${i.person}, not the user: ${own}. Confirm the user really ordered it for ${i.person}.`); }
   return {
     restaurant: { id: r.id, name: r.name, cuisine: r.cuisine, open: isOpen(r) },
     items: items.map((i) => ({ dish_id: i.id, name: i.name, qty: i.qty, unit_price: i.price, line_total: i.price * i.qty,
@@ -235,13 +241,22 @@ export async function previewOrder(u: User, allowOverBudget = false) {
   if (cart.over_budget && !allowOverBudget)
     throw new AppError("OVER_BUDGET", `Total ₹${cart.total} is over the budget of ₹${u.budget}. Ask the user; only if they explicitly agree, retry with allow_over_budget=true.`, 422);
   const id = randomUUID();
-  await query(`insert into confirmations values ($1,$2,$3,$4, now() + interval '${CONFIRMATION_TTL_MIN} minutes')`, [id, u.id, cartHash(items), cart.total]);
+  await query(`insert into confirmations (id, user_id, cart_hash, total, expires_at, allow_over_budget) values ($1,$2,$3,$4, now() + interval '${CONFIRMATION_TTL_MIN} minutes', $5)`,
+    [id, u.id, cartHash(items), cart.total, cart.over_budget]);
   return { confirmation_id: id, expires_in_minutes: CONFIRMATION_TTL_MIN, requires_high_value_confirmation: cart.total > HIGH_VALUE_LIMIT, cart,
     next_step: "Show this preview to the user and wait for an explicit 'yes' before calling place_order." };
 }
 
 // One transaction, serialized per user: the cart can't change between the hash check and the order insert.
-export const placeOrder = (u: User, confirmationId: string, confirmHighValue = false) => tx(async (q) => {
+// Above ₹2,000 the server itself forces the second ask: the first place_order only marks the confirmation and returns
+// HIGH_VALUE_NOT_CONFIRMED, even if the client already sent confirm_high_value=true. A client can't skip the re-ask.
+export async function placeOrder(u: User, confirmationId: string, confirmHighValue = false) {
+  const out = await placeOrderTx(u, confirmationId, confirmHighValue);
+  if ("askAgain" in out) throw new AppError("HIGH_VALUE_NOT_CONFIRMED", `Order is ₹${out.askAgain} (> ₹${HIGH_VALUE_LIMIT}). Tell the user the total and ask again; only after a second yes, call place_order again with confirm_high_value=true.`, 422);
+  return out;
+}
+
+const placeOrderTx = (u: User, confirmationId: string, confirmHighValue: boolean) => tx(async (q): Promise<any> => {
   await q("select id from users where id=$1 for update", [u.id]);
   const items = await cartRows(u.id, q);
   const { rows } = await q("select * from confirmations where id=$1 and user_id=$2", [confirmationId, u.id]);
@@ -250,10 +265,20 @@ export const placeOrder = (u: User, confirmationId: string, confirmHighValue = f
   if (c.used) throw new AppError("CONFIRMATION_USED", "This confirmation id was already used.", 409);
   if (new Date(c.expires_at) < new Date()) throw new AppError("CONFIRMATION_EXPIRED", "Confirmation expired. Call preview_order again.", 410);
   if (!items.length || c.cart_hash !== cartHash(items)) throw new AppError("CART_CHANGED", "Cart changed since the preview. Call preview_order again.", 409);
-  if (c.total > HIGH_VALUE_LIMIT && !confirmHighValue)
-    throw new AppError("HIGH_VALUE_NOT_CONFIRMED", `Order is ₹${c.total} (> ₹${HIGH_VALUE_LIMIT}). Ask the user again; retry with confirm_high_value=true only after they say yes.`, 422);
+  // Re-check the rules NOW: the profile may have changed since the preview (new allergy, lower budget, other city).
+  for (const i of items) {
+    const blocked = dishBlockReason(profileFor(u, i), i);
+    if (blocked) throw new AppError("BLOCKED_BY_PROFILE", `${blocked}; the profile changed since the preview. Remove it and preview again.`, 422);
+  }
+  if (c.total > u.budget && !c.allow_over_budget)
+    throw new AppError("OVER_BUDGET", `Total ₹${c.total} is now over the budget of ₹${u.budget}. Preview again and ask the user.`, 422);
   const r = await restaurant(items[0].restaurant_id, q);
+  if (r.city !== u.city) throw new AppError("OUT_OF_DELIVERY_AREA", `${r.name} is in ${r.city}; the user is now in ${u.city}.`, 422);
   if (!isOpen(r)) throw new AppError("RESTAURANT_CLOSED", "Restaurant closed since the preview.", 409);
+  if (c.total > HIGH_VALUE_LIMIT && !(confirmHighValue && c.high_value_asked)) {
+    await q("update confirmations set high_value_asked=true where id=$1", [confirmationId]);
+    return { askAgain: c.total }; // returned, not thrown: a throw would roll back the flag
+  }
   const claim = await q("update confirmations set used=true where id=$1 and used=false returning id", [confirmationId]);
   if (!claim.rows.length) throw new AppError("CONFIRMATION_USED", "This confirmation id was already used.", 409);
   const prep = Math.max(...items.map((i) => i.prep_time));

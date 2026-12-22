@@ -41,13 +41,14 @@ const SearchQ = z.object({
 });
 
 // ponytail: in-memory fixed window per IP; fine for one instance, move to Redis/DB if we scale out.
-function rateLimit(max: number, windowMs = 60_000) {
+function rateLimit(max: number, windowMs = 60_000, by: (req: Request) => string = (req) => req.ip ?? "?", msg = "Too many requests, retry in a minute") {
   const hits = new Map<string, { n: number; reset: number }>();
   return (req: Request, res: Response, next: NextFunction) => {
-    const now = Date.now(), key = req.ip ?? "?";
+    const now = Date.now(), key = by(req);
+    if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k); // don't grow forever
     const h = hits.get(key);
     if (!h || h.reset < now) hits.set(key, { n: 1, reset: now + windowMs });
-    else if (++h.n > max) return res.status(429).json({ error: "RATE_LIMITED", message: "Too many requests, retry in a minute" });
+    else if (++h.n > max) return res.status(429).json({ error: "RATE_LIMITED", message: msg });
     next();
   };
 }
@@ -57,7 +58,7 @@ export function createApp() {
   app.set("trust proxy", 1); // real client IP behind Render's proxy
   app.use(express.json({ limit: "100kb" }));
   app.get("/health", (_req, res) => res.json({ ok: true }));
-  app.all("/mcp", (req, res) => mcpHandler(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.status(500).end(); }));
+  app.all("/mcp", rateLimit(240), (req, res) => mcpHandler(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.status(500).end(); }));
 
   app.use(["/api/auth", "/api/eval"], rateLimit(60));
   app.post("/api/auth/signup", h(async (req, res) => {
@@ -74,8 +75,8 @@ export function createApp() {
   // Required contract: fresh user with the given profile, token usable as the MCP bearer token.
   app.post("/api/eval/token", h(async (req) => {
     const p = z.object({
-      diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).max(20).default([]),
-      city: auth.City.optional(), budget: z.number().int().positive().default(500), name: z.string().max(40).optional(),
+      diet: auth.Diet, allergens: auth.Allergens.default([]),
+      city: auth.City.optional(), budget: z.coerce.number().int().positive().max(100000).default(500), name: auth.SafeName.optional(),
     }).parse(req.body);
     const id = await auth.createUser({ ...p, email: `eval-${randomBytes(6).toString("hex")}@eval.twiggy.local`, password: randomBytes(18).toString("base64url"), name: p.name ?? "Eval User" });
     return { token: await auth.issueToken(id, 2) };
@@ -87,7 +88,8 @@ export function createApp() {
   app.get(/^\/(?!api|mcp|health).*/, (_req, res) => res.sendFile(path.join(web, "index.html"), (e) => { if (e && !res.headersSent) res.status(404).end(); }));
 
   app.use("/api", requireUser);
-  app.post("/api/chat", rateLimit(30), h(async (req, res) => chatHandler(req, res, req.user, bearer(req)!)));
+  // The AI quota is shared by everyone: one account (or a script with eval tokens) can't drain it for the judges.
+  app.post("/api/chat", rateLimit(30), rateLimit(60, 86_400_000, (req) => `u${(req as AuthedReq).user.id}`, "QUOTA: You've used today's 60 Genie messages. The MCP server still works from Claude or Cursor."), h(async (req, res) => chatHandler(req, res, req.user, bearer(req)!)));
   app.get("/api/me", h(async (req) => auth.publicUser(req.user)));
   app.put("/api/me", h(async (req) => {
     await auth.updateProfile(req.user.id, auth.Profile.parse(req.body));
