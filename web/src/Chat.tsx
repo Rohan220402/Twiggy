@@ -329,9 +329,9 @@ function CartPanel({ cart, preview, busy, onConfirm, onChange }: { cart: Cart | 
         <ul className="mt-4 space-y-2">
           <AnimatePresence initial={false}>
             {cart.items.map((it) => (
-              <motion.li key={it.dish_id} layout initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={spring} className="flex items-baseline gap-2">
+              <motion.li key={it.dish_id + (it.for ?? "")} layout initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={spring} className="flex items-baseline gap-2">
                 <span className="font-mono text-xs text-saffron tnum">{it.qty}×</span>
-                <span className="flex-1">{it.name}</span>
+                <span className="flex-1">{it.name}{it.for && <span className="block text-[11px] text-muted font-mono">for {it.for}{it.for_diet ? ` · ${it.for_diet}` : ""}</span>}</span>
                 <span className="tnum text-muted">{inr(it.line_total)}</span>
               </motion.li>))}
           </AnimatePresence>

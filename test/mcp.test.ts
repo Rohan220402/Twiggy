@@ -89,3 +89,26 @@ test("official dataset ids work as the brief's graders use them (R001, D0001), s
   assert.equal(add.data.items[0].dish_id, "D0001");
   assert.equal((await call("get_menu", { restaurant_id: "r1" })).data.restaurant.id, "R001"); // normalised
 });
+
+test("group order: each item is checked against the person who eats it; preview splits per person", async () => {
+  const { call } = await connect({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 2000 });
+  // D0001 Mysore Masala Dosa (veg) for the user; D0002 Chettinad Chicken (non-veg) only works for a non-veg guest
+  assert.equal((await call("add_to_cart", { dish_id: "D0002", quantity: 1 })).data.error, "BLOCKED_BY_PROFILE"); // the user is veg
+  assert.ok(!(await call("add_to_cart", { dish_id: "D0001", quantity: 1 })).isError);
+  const jain = await call("add_to_cart", { dish_id: "D0002", quantity: 1, for_person: { name: "Guest 2", diet: "jain" } });
+  assert.equal(jain.data.error, "BLOCKED_BY_PROFILE");
+  assert.match(jain.data.message, /Guest 2's profile/);
+  const ok = await call("add_to_cart", { dish_id: "D0002", quantity: 1, for_person: { name: "Guest 3", diet: "nonveg" } });
+  assert.ok(!ok.isError, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data.items.map((i: any) => [i.dish_id, i.for ?? "you"]), [["D0001", "you"], ["D0002", "Guest 3"]]);
+  assert.equal(ok.data.people.length, 2);
+  const pv = await call("preview_order");
+  const placed = await call("place_order", { confirmation_id: pv.data.confirmation_id });
+  assert.equal(placed.data.status, "PLACED");
+  assert.ok(placed.data.items.some((i: any) => i.for === "Guest 3"));
+  // a guest's search sees what the user's search hides
+  const mine = await call("search_restaurants", { query: "chettinad chicken" });
+  const theirs = await call("search_restaurants", { query: "chettinad chicken", for_person: { diet: "nonveg" } });
+  assert.equal(mine.data.results.length, 0);
+  assert.ok(theirs.data.results.length > 0);
+});

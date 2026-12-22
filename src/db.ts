@@ -33,6 +33,8 @@ export async function initDb(url = process.env.DATABASE_URL) {
   const old = await query("select data_type from information_schema.columns where table_name='restaurants' and column_name='id'");
   if (old.rows[0]?.data_type === "integer")
     for (const t of ["cart_items", "confirmations", "orders", "dishes", "restaurants"]) await query(`drop table if exists ${t} cascade`);
+  const cartCols = await query("select column_name from information_schema.columns where table_name='cart_items'");
+  if (cartCols.rows.length && !cartCols.rows.some((r) => r.column_name === "person")) await query("drop table cart_items");
   for (const stmt of SCHEMA.split(";").filter((s) => s.trim())) await query(stmt);
   await seed();
 }
@@ -56,7 +58,8 @@ create table if not exists dishes (
 create index if not exists dishes_restaurant on dishes(restaurant_id);
 create table if not exists cart_items (
   user_id int not null references users on delete cascade, dish_id text not null references dishes, qty int not null check (qty between 1 and 50),
-  primary key (user_id, dish_id));
+  person text not null default '', person_diet text, person_allergens text[], -- group orders: '' = the account holder
+  primary key (user_id, dish_id, person));
 create table if not exists confirmations (
   id text primary key, user_id int not null references users on delete cascade, cart_hash text not null, total int not null,
   expires_at timestamptz not null, used boolean not null default false);
