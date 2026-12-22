@@ -169,3 +169,14 @@ test("no match: server returns real nearest options or a plain 'not here' messag
   assert.equal(none.closest_outside_your_limits, undefined);
   assert.match(none.message, /No "paneer biryani" in Bengaluru/);
 });
+
+test("suggestions: picks are real, open, and safe for this user (weather optional)", async () => {
+  const t = await evalUser({ diet: "veg", allergens: ["dairy"], city: "Pune" });
+  const s = (await call("GET", "/api/suggestions", t)).body;
+  assert.ok(s.picks.length > 0 && s.picks.length <= 3, JSON.stringify(s));
+  assert.match(s.why, /Pune/);
+  for (const p of s.picks) {
+    const truth = (await query("select d.diet, d.allergens, r.city, r.temporarily_closed from dishes d join restaurants r on r.id=d.restaurant_id where d.id=$1", [p.dish_id])).rows[0];
+    assert.ok(truth.diet === "veg" && !truth.allergens.includes("dairy") && truth.city === "Pune" && !truth.temporarily_closed, p.dish);
+  }
+});

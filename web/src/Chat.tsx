@@ -4,9 +4,11 @@ import { DefaultChatTransport, type UIMessage, type DynamicToolUIPart } from "ai
 import { AnimatePresence, motion } from "motion/react";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
+import { CloudRain, Sun, Cloud, Snowflake } from "lucide-react";
 import { ArrowUp, Check, ChevronDown, CircleAlert, LoaderCircle, LogOut, ShieldCheck, Square, ShoppingBag, Bike, ChefHat, Package, Home, Receipt } from "lucide-react";
 import { api, getToken, inr, type Cart, type Me, type Order } from "./api";
 import { PHOTOS, img } from "./photos";
+import { VoiceButton } from "./Voice";
 
 type Meta = { latency_ms: number; input_tokens: number; output_tokens: number; cost_usd: number };
 type Msg = UIMessage<Meta>;
@@ -121,6 +123,7 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
               <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={wide ? "Tell Genie what you're craving…  ( / to focus )" : "Tell Genie what you're craving…"}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
                 className="flex-1 resize-none bg-transparent px-3 py-2 outline-none focus-visible:outline-none placeholder:text-muted/70 max-h-40" aria-label="Message Genie" />
+              <VoiceButton disabled={busy} onText={setInput} onFinal={(t) => send(t)} />
               {busy
                 ? <button type="button" onClick={stop} className="size-10 grid place-items-center rounded-xl bg-ash text-cream cursor-pointer" aria-label="Stop"><Square size={14} /></button>
                 : <button disabled={!input.trim()} className="size-10 grid place-items-center rounded-xl bg-saffron text-ink disabled:opacity-30 cursor-pointer" aria-label="Send"><ArrowUp size={18} /></button>}
@@ -180,6 +183,32 @@ function ProfileChip({ me, onSaved }: { me: Me; onSaved: (m: Me) => void }) {
   );
 }
 
+type Suggest = { why: string; moment: string; weather: { temp_c: number; condition: string } | null;
+  picks: { dish_id: string; dish: string; restaurant: string; price: number; eta_minutes: number }[] };
+
+// Time + weather picks (GET /api/suggestions): real, open, safe dishes for this user right now.
+function RightNow({ onPick }: { onPick: (t: string) => void }) {
+  const [s, setS] = useState<Suggest | null>(null);
+  useEffect(() => { api<Suggest>("/api/suggestions").then(setS).catch(() => {}); }, []);
+  if (!s?.picks.length) return null;
+  const c = s.weather?.condition, t = s.weather?.temp_c ?? 25;
+  const Icon = c === "rain" || c === "storm" ? CloudRain : t <= 18 ? Snowflake : c === "cloudy" ? Cloud : Sun;
+  return (
+    <motion.section initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.15 }} className="mt-6 rounded-2xl border border-ash bg-char/60 p-4">
+      <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-muted"><Icon size={14} className="text-saffron" /> Right now</div>
+      <p className="text-sm text-cream/80 mt-1 first-letter:uppercase">{s.why}</p>
+      <div className="flex flex-wrap gap-2 mt-3">
+        {s.picks.map((p) => (
+          <button key={p.dish_id} onClick={() => onPick(`Order ${p.dish} from ${p.restaurant}`)}
+            className="text-left rounded-xl border border-ash px-3 py-2 hover:border-saffron/60 transition-colors cursor-pointer">
+            <span className="block text-sm">{p.dish}</span>
+            <span className="block text-[11px] text-muted tnum">{p.restaurant} · {inr(p.price)} · {p.eta_minutes} min</span>
+          </button>))}
+      </div>
+    </motion.section>
+  );
+}
+
 function Empty({ me, usual, onPick }: { me: Me | null; usual: Order | null; onPick: (t: string) => void }) {
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="pt-10">
@@ -193,6 +222,7 @@ function Empty({ me, usual, onPick }: { me: Me | null; usual: Order | null; onPi
             <span className="block font-display text-lg">{usual.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</span>
             <span className="text-sm text-muted">{usual.restaurant_name} · {inr(usual.total)}</span></span>
         </motion.button>)}
+      <RightNow onPick={onPick} />
       <div className="flex flex-wrap gap-2 mt-8">
         {SUGGESTIONS.map((s, i) => (
           <motion.button key={s} onClick={() => onPick(s)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.1 + i * 0.05 }}

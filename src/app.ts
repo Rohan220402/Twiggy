@@ -4,6 +4,7 @@ import { z } from "zod";
 import * as auth from "./auth.js";
 import * as c from "./commerce.js";
 import { mcpHandler } from "./mcp.js";
+import { suggestForNow } from "./suggest.js";
 import { chatHandler } from "./agent.js";
 import path from "node:path";
 
@@ -94,6 +95,7 @@ export function createApp() {
   }));
   app.get("/api/restaurants", h(async (req) => c.searchRestaurants(req.user, SearchQ.parse(req.query))));
   app.get("/api/restaurants/:id/menu", h(async (req) => c.getMenu(req.user, c.restaurantId(req.params.id))));
+  app.get("/api/suggestions", h(async (req) => suggestForNow(req.user)));
   app.get("/api/cart", h(async (req) => c.viewCart(req.user)));
   app.post("/api/cart/items", h(async (req) => {
     const b = z.object({ dish_id: z.union([z.string().max(20), z.number().int()]), quantity: z.number().int().min(0).max(50), replace_cart: z.boolean().default(false) }).parse(req.body);

@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import * as auth from "./auth.js";
 import * as c from "./commerce.js";
+import { suggestForNow } from "./suggest.js";
 
 const Allergens = z.array(z.string()).nullable().describe("Allergen tags; null = unknown");
 const DishOut = z.object({ id: z.string().describe("Dish id, e.g. D0001"), name: z.string(), price: z.number(), spice: z.number().describe("0 none .. 5 very hot"),
@@ -65,6 +66,14 @@ function buildServer(user: auth.User) {
         distance_km: z.number(), best_rank_score: z.number(), description_untrusted: Untrusted.description_untrusted,
         matching_dishes: z.array(DishOut.omit({ jain: true, allergens: true })).describe("Top 3 safe dishes for this user, best first; get_menu for all") })) },
     (a) => c.searchRestaurants(user, a), { readOnlyHint: true });
+
+  tool("suggest_for_now",
+    "Suggest dishes for right now, from the time of day (IST) and the live weather in the user's city. Every pick is a real, open dish that passes the user's diet and allergens.",
+    {},
+    { city: z.string(), local_time: z.string(), moment: z.string(), why: z.string(),
+      weather: z.object({ temp_c: z.number(), condition: z.string(), source: z.string() }).nullable().optional(),
+      picks: z.array(z.object({ dish_id: z.string(), dish: z.string(), restaurant_id: z.string(), restaurant: z.string(), price: z.number(), spice: z.number(), eta_minutes: z.number() })) },
+    () => suggestForNow(user), { readOnlyHint: true });
 
   tool("get_menu", "Full menu of one restaurant. Each dish says whether this user can order it (orderable) and why not (blocked_reason).",
     { restaurant_id: z.string().describe("Restaurant id, e.g. R001") },

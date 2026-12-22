@@ -8,6 +8,7 @@ import { createGroq } from "@ai-sdk/groq";
 import { createMCPClient } from "@ai-sdk/mcp";
 import type { User } from "./auth.js";
 import { listOrders } from "./commerce.js";
+import { moment, istHour, weatherAt } from "./suggest.js";
 
 // Model chain across providers' FREE tiers. Each model has its own daily quota, so when one runs out (or is overloaded) the
 // next answers. Order = quality then capacity: Gemini 3 Flash (best tool use, 20/day) -> Groq GPT-OSS 120B (fast; only if
@@ -58,11 +59,13 @@ function withFallback(a: any, b: any): LanguageModel {
   return { specificationVersion: a.specificationVersion, provider: a.provider, modelId: a.modelId, supportedUrls: a.supportedUrls, doGenerate: swap("doGenerate"), doStream: swap("doStream") } as LanguageModel;
 }
 
-const system = (u: User, usual: string) => `You are Genie, Twiggy's food-ordering assistant. Today is ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
+const system = (u: User, usual: string, now: string) => `You are Genie, Twiggy's food-ordering assistant. Today is ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
 User profile (the server enforces it too): diet=${u.diet}, allergens=${u.allergens.join(", ") || "none"}, budget=₹${u.budget}, city=${u.city}.
 ${usual}
+${now}
 
 How you work:
+- For "what should I eat?", "surprise me based on the weather" or similar, call suggest_for_now and offer its picks.
 - Act, don't interrogate. If the request names WHAT they want or a constraint (dish, cuisine, spice, price, time), search straight away.
 - When several dishes fit, pick the one with the highest rank_score that meets every constraint the user gave (search results are already ranked), add it and preview it.
 - When you show a pick, always state: dish, restaurant, spice level in words (0 not spicy, 1 mild, 2 medium, 3 spicy, 4 very spicy, 5 fiery), price, ETA. Say it once; don't repeat it in a list.
@@ -119,6 +122,12 @@ export function compactHistory(msgs: UIMessage[]): UIMessage[] {
       ? { ...p, output: { content: [{ type: "text", text: "(older result omitted to save context; call the tool again if needed)" }] } } : p) });
 }
 
+// Time + weather context (Open-Meteo, cached 15 min, never blocks more than 2.5 s).
+async function nowLine(u: User) {
+  const w = await weatherAt(u.lat, u.lng);
+  return "Right now in " + u.city + ": " + moment(istHour(), w).label + (w ? ", " + w.temp_c + "°C, " + w.condition : "") + ".";
+}
+
 export async function chatHandler(req: Request, res: Response, user: User, token: string) {
   const { messages } = req.body as { messages: UIMessage[] };
   if (!Array.isArray(messages) || messages.length === 0) return res.status(400).json({ error: "VALIDATION", message: "messages required" });
@@ -159,7 +168,7 @@ export async function chatHandler(req: Request, res: Response, user: User, token
     stopWhen: stepCountIs(MAX_STEPS),
     // Last step is text-only: an eval run showed the model searching 8 times and ending with no answer at all.
     prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: "none" } : undefined),
-    system: system(user, await usualFor(user)), messages: await convertToModelMessages(compactHistory(messages.slice(-20))),
+    system: system(user, await usualFor(user), await nowLine(user)), messages: await convertToModelMessages(compactHistory(messages.slice(-20))),
     onFinish: () => mcp.close(), onError: () => mcp.close(),
   });
   pipeUIMessageStreamToResponse({
