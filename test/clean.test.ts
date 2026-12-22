@@ -72,3 +72,12 @@ test("a dish declared 'nuts' blocks both peanut and tree-nut allergies", () => {
   assert.deepEqual(cleanAllergens("nuts", "Kaju Katli"), ["peanut", "tree_nut"]);
   assert.deepEqual(cleanAllergens("Nuts, dairy", "Halwa"), ["dairy", "peanut", "tree_nut"]);
 });
+
+test("price anomalies: robust z-score on log(price) per cuisine catches what a fixed cap misses", () => {
+  const base = { restaurant_id: 1, diet: "veg", jain: "no", spice: 1, allergens: [], prep_time: 10, rating: 4 };
+  const normal = [90, 110, 120, 130, 140, 150, 160, 180, 200, 25].map((price, i) => ({ ...base, id: i, name: `Dish ${i}`, price }));
+  const { rows, report } = cleanDishes([...normal, { ...base, id: 98, name: "Masala Dosa", price: 2400 }, { ...base, id: 99, name: "Gold Dosa", price: 14000 }],
+    [{ id: "1", cuisine: "South Indian" }]);
+  assert.equal(report.dropped_price_outlier, 2); // ₹2,400 dosa is under the old ₹5,000 cap but 15x the median
+  assert.ok(rows.some((r) => r.price === 25)); // one-sided: a cheap ₹25 item is plausible, not an anomaly
+});

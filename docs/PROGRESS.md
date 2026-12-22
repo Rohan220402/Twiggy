@@ -90,6 +90,13 @@ _Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eva
 - Quota exhausted → "Genie is resting" card (resets 1:30 pm IST), not a vague error
 - flash-latest works but took 230–370 s per turn on the free tier at night → last resort only
 
+## 🧠 DSA / ML layer (22 Dec night) — see docs/INTERVIEW_NOTES.md
+- Fuzzy search (trigram inverted index, Damerau-Levenshtein, IDF, top-k heap): recall@1 97.8% on a typo benchmark, live
+- rank_score (engineered features, min-max scaling, weights) decides the pick
+- Price anomalies: robust z on log(price) per cuisine (one-sided): synthetic 8/8, official 0 false
+- Naive Bayes allergen experiment: grouped CV F1 0.31 vs 0.57 rules → not shipped (documented)
+- possible_duplicates flagged, not dropped (official 334, synthetic 60)
+
 ## 📏 Official scoring (from the AccioJob page)
 - Final = **50% project + 50% a 20-minute AI walkthrough of the code**, ranked within level. Deadline on site: **Sun 27 Dec 11:59 PM** (we submit Wed 24).
 - Auth 10 · Commerce 15 · **MCP 20 (must work in a real MCP client)** · **Agent 20 (multi-turn edits, clarifying questions, confirm before ordering)** · Guardrails 15 · Evals 10 (reproducible, honest numbers) · Engineering 10 · Bonus +30 (working live), capped at 100.

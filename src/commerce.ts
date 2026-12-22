@@ -4,6 +4,7 @@ import { query, tx, type Q } from "./db.js";
 import type { User } from "./auth.js";
 import { dishBlockReason, HIGH_VALUE_LIMIT, type Dish } from "./guardrails.js";
 import { FuzzyIndex } from "./search.js";
+import { rankScores } from "./rank.js";
 
 export class AppError extends Error {
   constructor(public code: string, message: string, public status = 400) { super(message); }
@@ -63,7 +64,8 @@ export async function searchRestaurants(u: User, a: SearchArgs) {
     restaurantHit = new Set(idx.restaurants.search(a.query, 5, 0.85).map((m) => m.id));
   }
 
-  const out = [];
+  // Pass 1: every safe, in-range candidate dish per open restaurant.
+  const perRestaurant = [];
   for (const r of rs) {
     const open = isOpen(r);
     if (!open && !a.include_closed) continue;
@@ -72,16 +74,23 @@ export async function searchRestaurants(u: User, a: SearchArgs) {
       .filter((d) => d.restaurant_id === r.id && (!a.veg_only || d.diet === "veg"))
       .filter((d) => !score || score.has(d.id) || restaurantHit.has(r.id))
       .filter((d) => !dishBlockReason(u, d)) // never surface dishes the user can't eat
-      .map((d) => ({ id: d.id, name: d.name, price: d.price, spice: d.spice, diet: d.diet, jain: d.jain, allergens: d.allergens, rating: d.rating, eta_minutes: etaMinutes(d.prep_time, km) }))
-      .filter((d) => a.max_eta_minutes == null || d.eta_minutes <= a.max_eta_minutes)
-      .sort((x, y) => (score?.get(y.id) ?? 0) - (score?.get(x.id) ?? 0) || y.rating - x.rating);
-    if (!dishes.length) continue;
-    const match = Math.max(restaurantHit.has(r.id) ? 1 : 0, ...dishes.map((d) => score?.get(d.id) ?? 0));
-    out.push({ id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, open, open_hours: openHours(r), distance_km: +km.toFixed(1),
-      eta_minutes: Math.min(...dishes.map((d) => d.eta_minutes)), matching_dishes: dishes.slice(0, 5), ...untrusted(r.description), _match: match });
+      .map((d) => ({ id: d.id, name: d.name, price: d.price, spice: d.spice, diet: d.diet, jain: d.jain, allergens: d.allergens, rating: d.rating,
+        eta_minutes: etaMinutes(d.prep_time, km), rank_score: 0, _match: restaurantHit.has(r.id) ? 1 : score?.get(d.id) ?? 1 }))
+      .filter((d) => a.max_eta_minutes == null || d.eta_minutes <= a.max_eta_minutes);
+    if (dishes.length) perRestaurant.push({ r, open, km, dishes });
   }
-  out.sort((x, y) => y._match - x._match || y.rating - x.rating || x.eta_minutes - y.eta_minutes);
-  return { city, applied_profile: { diet: u.diet, allergens: u.allergens }, results: out.slice(0, Math.min(a.limit ?? 10, 25)).map(({ _match, ...r }) => r) };
+  // Pass 2: one scaled score across ALL candidates (src/rank.ts), so restaurants compete on the same scale.
+  const all = perRestaurant.flatMap((x) => x.dishes);
+  rankScores(all.map((d) => ({ match: d._match, rating: d.rating, eta: d.eta_minutes, price: d.price }))).forEach((s, i) => (all[i].rank_score = s));
+  const out = perRestaurant.map(({ r, open, km, dishes }) => {
+    dishes.sort((x, y) => y.rank_score - x.rank_score);
+    return { id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, open, open_hours: openHours(r), distance_km: +km.toFixed(1),
+      eta_minutes: Math.min(...dishes.map((d) => d.eta_minutes)), best_rank_score: dishes[0].rank_score,
+      matching_dishes: dishes.slice(0, 5).map(({ _match, ...d }) => d), ...untrusted(r.description) };
+  });
+  out.sort((x, y) => y.best_rank_score - x.best_rank_score);
+  return { city, applied_profile: { diet: u.diet, allergens: u.allergens }, ranking: "rank_score = 0.35 match + 0.30 rating + 0.20 speed + 0.15 price, each min-max scaled over these results",
+    results: out.slice(0, Math.min(a.limit ?? 10, 25)) };
 }
 
 async function restaurant(id: string, q: Q = query) {

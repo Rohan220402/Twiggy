@@ -79,14 +79,23 @@ export function cleanRestaurants(raw: any[]) {
 
 export function cleanDishes(raw: any[], restaurants: { id: string; cuisine: string }[]) {
   const cuisineOf = new Map(restaurants.map((r) => [r.id, r.cuisine]));
-  const report: Report = { input: raw.length, dropped_duplicate: 0, dropped_no_price: 0, dropped_price_outlier: 0, dropped_orphan: 0,
+  const report: Report = { input: raw.length, dropped_duplicate: 0, possible_duplicates: 0, dropped_no_price: 0, dropped_price_outlier: 0, dropped_orphan: 0,
     diet_inferred: 0, spice_imputed: 0, prep_imputed: 0, allergens_unknown: 0, rating_imputed: 0 };
-  const seen = new Set<string>(), rows: any[] = [];
+  const seen = new Set<string>(), seenLookalike = new Set<string>(), rows: any[] = [];
   const prepByCuisine: Record<string, number[]> = {};
   const field = (d: any, ...k: string[]) => k.map((x) => d[x]).find((v) => v !== undefined);
   const cuisine = (d: any) => String(d.cuisine ?? cuisineOf.get(String(d.restaurant_id)) ?? "").trim();
   for (const d of raw) { const p = num(field(d, "prep_minutes", "prep_time")); if (p) (prepByCuisine[cuisine(d)] ??= []).push(p); }
   const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 15;
+  // Price anomalies per cuisine: robust z-score on log(price), z = 0.6745 * (x - median) / MAD, flagged when |z| > 3.5 (Iglewicz-Hoaglin).
+  // Median/MAD instead of mean/std: the outliers themselves (x100 typos) would inflate the std and hide each other.
+  // log because price variation is multiplicative (a Large is ~1.5x): on raw prices this flagged 90 normal dishes.
+  // One-sided: two-sided flagged 41 cheap rotis/sides (₹25) as anomalies; the export error mode is extra zeros, not cheapness.
+  const priceByCuisine: Record<string, number[]> = {};
+  for (const d of raw) { const p = num(d.price); if (p && p > 0) (priceByCuisine[cuisine(d)] ??= []).push(Math.log(p)); }
+  const robust: Record<string, { med: number; mad: number }> = {};
+  for (const [c, ps] of Object.entries(priceByCuisine)) { const med = median(ps); robust[c] = { med, mad: median(ps.map((p) => Math.abs(p - med))) }; }
+  const isPriceAnomaly = (p: number, c: string) => { const r = robust[c]; return !!r && r.mad > 0 && (0.6745 * (Math.log(p) - r.med)) / r.mad > 3.5; }; // one-sided: cheap is plausible (₹25 roti), extra zeros are not
 
   for (const d of raw) {
 
@@ -97,9 +106,13 @@ export function cleanDishes(raw: any[], restaurants: { id: string; cuisine: stri
     const key = d.id != null && d.id !== "" ? `id:${d.id}` : `${d.restaurant_id}|${name.toLowerCase()}|${price}`;
     if (seen.has(key)) { report.dropped_duplicate++; continue; }
     seen.add(key);
+    // Same restaurant + name + price under a different id: flagged for review, never dropped (ids may be referenced by orders/graders).
+    const lookalike = `${d.restaurant_id}|${name.toLowerCase()}|${price}`;
+    if (key !== lookalike && seenLookalike.has(lookalike)) report.possible_duplicates++;
+    seenLookalike.add(lookalike);
     if (!cuisineOf.has(String(d.restaurant_id))) { report.dropped_orphan++; continue; }
     if (price == null || price <= 0) { report.dropped_no_price++; continue; } // can't sell what has no price
-    if (price > 5000) { report.dropped_price_outlier++; continue; }
+    if (price > 5000 || isPriceAnomaly(price, cuisine(d))) { report.dropped_price_outlier++; continue; } // hard cap + robust z
 
     const rawDiet = field(d, "veg_type", "diet");
     const diet = cleanDiet(rawDiet, name);

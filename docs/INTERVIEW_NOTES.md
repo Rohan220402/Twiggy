@@ -1,0 +1,89 @@
+# Interview notes: what's in Twiggy Genie, where, why, and the numbers
+
+A running log for walkthrough prep (the AI walkthrough is **50% of the final score**). Each entry: the concept, where it lives,
+why it was chosen over the alternatives, and what was measured. Keep answers in this order: **problem → choice → evidence → trade-off.**
+
+---
+
+## The three questions the brief says will be asked
+
+**1. Why does the confirmation id live in code?**
+A prompt can be ignored, jailbroken or injected (8 restaurant descriptions in the official data are injections). `place_order` fails
+unless it gets a UUID that `preview_order` issued for *this user* and a *hash of this exact cart*, unused and < 10 minutes old, checked
+in one DB transaction with a row lock (`src/commerce.ts placeOrder`). Genie adds a second lock (`src/agent.ts consentError`): it only
+passes an id from a preview shown in an *earlier* message, after an explicit yes; 2 yeses above ₹2,000.
+Evidence: tests in `test/api.test.ts` (replay, expiry, cart changed, other user) and `test/agent.test.ts` ("yes, get me paneer" in one go is blocked).
+
+**2. How does the agent decide to ask vs act?**
+Act when there is anything to search on (dish, cuisine, price, spice, time) and always stop at a preview. Ask exactly one question when
+there is nothing to search on ("something nice", "make it two" with no context). Never decide money or consent: placing, going over budget
+and the ₹2,000 re-ask are code checks. Pick = highest `rank_score` meeting every constraint (deterministic, see Ranking).
+Evidence: official intents #4, #11, #18 (asks_clarifying_question) in `docs/EVAL.md`.
+
+**3. One eval failure and what changed.**
+Eval #11 (old data): "order 6 farmhouse pizzas", budget ₹1,000. Genie asked whether to go over budget; the simulated user said "you pick
+whatever fits best"; Genie took that as permission and placed ₹2,190. Fix: over-budget became a code check (`budgetConsent`): only the
+user's own price ("under 700") or an explicit yes to a budget question unlocks it. Re-run: pass. Other real ones: "very spicy" searched
+with min_spice 2 (code now takes the stricter filter); the model looped 8 searches and returned nothing (last step forced to text).
+
+---
+
+## Data engineering (`src/clean.ts`)
+
+| Concept | What we did | Why / evidence |
+|---|---|---|
+| **Data profiling** | Before migrating, profiled the official dataset: value sets, nulls, ranges, duplicates, injected descriptions | Found 334 same-name/same-price dishes with distinct ids and 8 prompt injections before writing code |
+| **Identity / dedup** | Identity = dish id; same restaurant+name+price under another id is *flagged* (`possible_duplicates`), never dropped | Name-based dedup would have deleted 334 dish ids the graders call. Synthetic set: exactly its 60 planted copies flagged |
+| **Normalisation** | City aliases (Bangalore→Bengaluru), 4 price formats (`₹250`, `Rs. 250`, `250.00`), diet spellings, spice words → 0-5, allergen aliases ("nuts" → peanut + tree_nut) | Regression found by testing: `"Rs. 250"` parsed as 0.25 |
+| **Imputation** | Missing prep time → **cuisine median**; spice/rating → neutral value; each fill counted | Median, not mean: robust to the outliers in the same column |
+| **Unknown = unsafe** | Missing diet → treated non-veg; missing allergen list → blocked for allergic users | Safety fields are never imputed toward "safe" |
+| **Anomaly detection** | Price outliers by **robust z-score on log(price) per cuisine**: z = 0.6745·(x − median)/MAD, one-sided z > 3.5 (Iglewicz–Hoaglin) | Raw prices: 90 false alarms (sizes are multiplicative) → log. Two-sided: flagged ₹25 rotis → one-sided. Final: synthetic 8 planted / 8 caught / 0 false; official 0 flagged. Catches a ₹2,400 dosa a ₹5,000 cap misses |
+| **Feature engineering** | ETA = prep + haversine km / 20 km/h + 5 min handoff; per-dish `orderable` + `blocked_reason`; allergens implied by name | ETA formula is the brief's own definition (prep + distance travel) |
+
+## Ranking (`src/rank.ts`) — scaling + engineered features
+
+- Features per candidate dish: fuzzy **match**, **rating**, **ETA**, **price**.
+- **Min-max scaled** over the current result set, "lower is better" inverted, weighted: 0.35 match + 0.30 rating + 0.20 speed + 0.15 price.
+- Why min-max not z-score: bounded features, small sets, and a 0..1 score is explainable to a user. Why per result set: "fast" is relative to the alternatives on screen.
+- Why weights, not a learned model: no click/purchase labels exist to learn from. Weights are documented and tested (`test/rank.test.ts`).
+- Genie is told to pick the highest `rank_score` that meets every constraint → "best pick" is code, not vibes.
+
+## Search (`src/search.ts`) — DSA
+
+| Piece | Structure / algorithm | Complexity |
+|---|---|---|
+| Index | **Inverted index**: character trigram → posting list | build O(total chars) |
+| Candidates | Union of the query trigrams' posting lists | only overlapping docs scored |
+| Word similarity | max(trigram **Dice**, 1 − **Damerau-Levenshtein**/len), DP with adjacent-swap | O(\|a\|·\|b\|) |
+| Weighting | **IDF** per query word (TF-IDF idea) | rare words count more |
+| Ranking | **Top-k with a binary min-heap** | O(n log k) vs O(n log n) |
+
+Measured (`test/search.test.ts`): one typo in every dish name → **recall@1 97.8%, recall@5 100%** (SQL LIKE: 0%). Real misspellings
+("biriyani", "panner tikka", "chole bature", "gulab jamoon") all found.
+
+## ML experiment (`src/ml.ts`, `docs/ML.md`) — measured, not shipped
+
+- Question: predict allergens for a new dish with no allergen list. Model: from-scratch **Bernoulli Naive Bayes**, one per allergen, word +
+  char-4-gram features, Laplace smoothing, log-space.
+- Evaluation: **grouped 5-fold CV** (all size variants of a dish in one fold → no leakage). Result: **F1 0.31 vs 0.57** for simple name rules;
+  words-only variant same (0.30). Only 46 distinct dishes → can't generalise.
+- Decision: **not shipped**. Safety stays deterministic. Talking point: "I measured it against a baseline and the baseline won."
+- Why no random forest / regression: no labelled target (no true delivery times, no clicks), and allergen/diet/budget rules must be exact.
+
+## Agent (`src/agent.ts`)
+
+- Same MCP server as external assistants (loopback with the user's token) → the web app proves the MCP path.
+- Code-side checks: consent tied to a seen preview; over-budget only with the user's words; spice words → filters (stricter wins).
+- Model chain across 3 free-tier quotas (3-flash → 3.5-flash-lite → flash-latest), 10-min skip after a quota error, low thinking effort.
+- Memory: last 5 orders in the system prompt ("the usual").
+
+## MCP (`src/mcp.ts`)
+
+- Streamable HTTP, stateless, a new server per request bound to the bearer token's user; 401 + `WWW-Authenticate` without a token.
+- 8 tools with Zod input **and output** schemas; business errors as readable `isError` results; ids normalised (`r1` → `R001`).
+- Verified with a real MCP client: 16/16 grader-style checks on the live site (`R001`, `D0001`, every trap).
+
+## Engineering
+
+- Tests: 36 (`npm test`), CI on every push, keepalive pinger, pre-commit secret scanner (fixed to handle 1 MB data diffs).
+- Eval harness: `scripts/eval.ts` grades every official expectation key against server data; honest numbers in `docs/EVAL.md`.
