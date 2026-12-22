@@ -98,9 +98,9 @@ Measured per intent: **task success, constraint violations, tool calls, latency,
 <!-- EVAL-SUMMARY -->
 | Task success | Constraint violations | Avg tool calls | Avg latency / intent | Avg cost / intent |
 |---|---|---|---|---|
-| **39/44 (89%)** | **0** | 3.95 | 26.8 s | $0.0113 |
+| **43/46 (93%)** | **0** | 4.65 | 24.6 s | $0.0198 |
 
-Run on 22 Dec 2026 with `gemini-3.5-flash-lite` (the free-tier fallback model), paced for its rate limit. **Zero orders broke a diet, allergen, budget or ₹2,000 rule.** The 5 misses and their fixes are listed in [docs/EVAL.md](docs/EVAL.md) and the commit history.
+The 40 official intents + 6 of ours, on the official dataset, 22 Dec 2026 (free-tier Gemini, paced for its rate limits). **Zero orders broke a diet, allergen, budget or ₹2,000 rule.** Of the 3 misses, 2 were infrastructure (a dropped connection and the free quota running out mid-turn); 1 was real: for "a dessert under 150" (none exist for that profile) Genie correctly said so, but after "you pick" offered a ₹338 dish without saying it was over the user's ₹150. Fixed with a rule to always name a relaxed limit. Details: [docs/EVAL.md](docs/EVAL.md).
 <!-- /EVAL-SUMMARY -->
 
 **One failure that changed the design:** on intent #11 ("order 6 farmhouse pizzas", ₹1,000 budget) Genie asked whether to go over budget, got the reply *"you pick whatever fits best"*, treated it as permission and placed a **₹2,190** order. Fix: over-budget is now a code check (`budgetConsent` in `src/agent.ts`); only the user's own price or an explicit yes unlocks it. Re-run: passes.

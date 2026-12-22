@@ -90,3 +90,4 @@ Measured (`test/search.test.ts`): one typo in every dish name → **recall@1 97.
 
 - Tests: 36 (`npm test`), CI on every push, keepalive pinger, pre-commit secret scanner (fixed to handle 1 MB data diffs).
 - Eval harness: `scripts/eval.ts` grades every official expectation key against server data; honest numbers in `docs/EVAL.md`.
+- **Eval failure #34 (official data)**: "a dessert under 150" — none exist for that profile; Genie said so, but after "you pick" offered ₹338 without naming the relaxed limit. Fix: prompt rule "never drop a stated limit silently". Run: 43/46 official+extra, 0 violations (2 misses were infra: dropped connection, quota).
