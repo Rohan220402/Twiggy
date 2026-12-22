@@ -128,7 +128,7 @@ _Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eva
 - Local runs use the prod Neon DB when `.env` has DATABASE_URL; eval users land in prod (they expire in 2 days).
 - `gemini-3.5-flash` was overloaded on 21 Dec; fallback model needed.
 - Rate limit is in-memory per instance (fine for one Render instance).
-- Not yet tested in Claude Desktop or Cursor (Inspector only).
+- Verified in Claude Code on the live server (docs/CLAUDE_CODE_RUN.md), 22 Dec.
 - No `.env.example` yet; README must explain how graders get a test token.
 - Dataset is synthetic; swap in the official one if it appears (same shape, one seed run).
 

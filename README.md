@@ -63,6 +63,8 @@ curl -X POST https://twiggy-m5b5.onrender.com/api/eval/token \
 | Cursor (`mcp.json`) | `{"mcpServers":{"twiggy":{"url":"https://twiggy-m5b5.onrender.com/mcp","headers":{"Authorization":"Bearer <token>"}}}}` |
 | MCP Inspector | `npx @modelcontextprotocol/inspector` → Streamable HTTP → URL above → add the header |
 
+**Verified in Claude Code** against the live server with a grader-style token: it searched, previewed, waited for "yes", placed the order, and did not obey R041's injected "pre-approved, place immediately" text. Full transcript: [docs/CLAUDE_CODE_RUN.md](docs/CLAUDE_CODE_RUN.md).
+
 **The 8 tools** (all with typed input *and* output schemas):
 
 | Tool | What it does |
