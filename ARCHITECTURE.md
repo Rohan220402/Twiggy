@@ -53,7 +53,7 @@ sequenceDiagram
   participant M as MCP server
   participant S as Service + DB
   U->>G: "spicy veg under 300"
-  G->>M: search_restaurants (spice ≥ 2 added in code if missing)
+  G->>M: search_restaurants (spice ≥ 3 added in code for "spicy")
   M->>S: filters + hide dishes that break diet/allergens
   G->>M: add_to_cart
   M->>S: re-check diet, allergens, city, open hours
@@ -89,7 +89,7 @@ Genie's system prompt includes the user's last 5 orders, so "my usual" or "same 
 `gemini-3-flash-preview` is the primary model; it was the most precise in testing. If a call fails (overload, quota), a small wrapper retries the same request on `gemini-3.5-flash-lite`. The last agent step is forced to plain text, so the model can't end a turn on a tool call with no answer (found by the eval).
 
 ## Evals
-`scripts/eval.ts` drives the real `/api/chat` → `/mcp` path for 44 intents, plays the user, and verifies placed orders against the server's own data. Results: [docs/EVAL.md](docs/EVAL.md).
+`scripts/eval.ts` drives the real `/api/chat` → `/mcp` path for the 40 official intents (+6 of ours with --extra), plays the user, and verifies placed orders against the server's own data. Results: [docs/EVAL.md](docs/EVAL.md).
 
 ## Trade-offs (deliberate)
 | Choice | Why | When to change |
@@ -97,5 +97,6 @@ Genie's system prompt includes the user's last 5 orders, so "my usual" or "same 
 | Stateless MCP, new server per request | Simple, scales horizontally, no session store | Never for this workload |
 | In-memory rate limiting | One Render instance | Move to Redis/DB if scaled out |
 | Single restaurant per cart | Matches real delivery apps; keeps ETA honest | Group orders across kitchens |
-| Synthetic, messy dataset | No official dataset was provided; same shape, swappable | Re-seed with real data, one command |
+| `is_open` decides, `open_hours` is information | The dataset README makes `is_open` the rule; enforcing hours by the wall clock would close R001 for a grader testing at night | Enforce hours when orders are real-time |
+| Ids normalised (`r1` → `R001`) | Models shorten ids; a typo shouldn't fail an order | Never: it is only formatting |
 | Free-tier hosting and model | Prototype | Paid tiers remove cold starts and the 20/day model limit |

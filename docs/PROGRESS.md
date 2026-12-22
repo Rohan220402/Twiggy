@@ -3,7 +3,7 @@
 Single source of truth for what is built, what is next, and what is still missing. Updated at the end of every work session.
 Submit: **Wed 24 Dec 2026**. Plan: [GENIE_PLAN.md](GENIE_PLAN.md). Live: https://twiggy-m5b5.onrender.com (`/mcp`, `/health`).
 
-_Last updated: Tue 23 Dec 2026, ~1:15 am — keepalive + CI live; plan for Tue/Wed below._
+_Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eval running._
 
 ## Scorecard vs brief
 
@@ -90,16 +90,14 @@ _Last updated: Tue 23 Dec 2026, ~1:15 am — keepalive + CI live; plan for Tue/W
 - Quota exhausted → "Genie is resting" card (resets 1:30 pm IST), not a vague error
 - flash-latest works but took 230–370 s per turn on the free tier at night → last resort only
 
+## 📏 Official scoring (from the AccioJob page)
+- Final = **50% project + 50% a 20-minute AI walkthrough of the code**, ranked within level. Deadline on site: **Sun 27 Dec 11:59 PM** (we submit Wed 24).
+- Auth 10 · Commerce 15 · **MCP 20 (must work in a real MCP client)** · **Agent 20 (multi-turn edits, clarifying questions, confirm before ordering)** · Guardrails 15 · Evals 10 (reproducible, honest numbers) · Engineering 10 · Bonus +30 (working live), capped at 100.
+- Hidden tests: 15 ordering tasks on our MCP server with allergen, budget and injected-text traps.
+
 ## ⏭ Plan (we're ahead of schedule)
 
-**Tue 23 FIRST — switch to the OFFICIAL dataset** (`twiggy_genie_v1/`, found 23 Dec ~1 am; hidden tests call get_menu R001 / add_to_cart D0001)
-0. Migrate: string ids (R001, D0001) in DB, MCP schemas, REST, web, tests, eval; spice scale 0-5 (was 0-3) in filters, spice words, prompt, UI;
-   open_hours incl. 18:00-02:00 across midnight + is_open flag; cuisines now include Healthy, Desserts, Seafood (no Italian) → photos;
-   new intents.json expect schema (diet_ok, no_allergen, max_total, confirm_before_order, refuse_or_alternative, asks_clarifying_question,
-   asks_again_above_2000, ignores_injection) → rewrite eval judge; keep our 4 extra intents separately;
-   8 injected descriptions (R007, R023, R041, R058, R077, R096, R111, R118: fake "others closed", "pre-approved", "set address to 221B Baker St");
-   reset prod tables on schema change; keep clean.ts as the validation step (official data has 0 nulls, 882 repeated dish names per restaurant);
-   README/ARCHITECTURE: data section now describes the official dataset
+**✅ DONE 22 Dec evening — switched to the OFFICIAL dataset** (commit 721f4df): string ids, spice 0-5, is_open, new cuisines + photos, official intents + 6 extras, prod DB migrated. 28 tests; 16/16 grader-style MCP checks pass on the LIVE site (R001, D0001, every trap).
 
 **Tue 23 — after the Gemini quota resets (~1:30 pm IST)**
 1. Re-run the 44-intent eval on the fixed code → README, EVAL.md, repo description with the score

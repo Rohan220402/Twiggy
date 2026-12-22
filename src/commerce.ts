@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { query, tx, type Q } from "./db.js";
 import type { User } from "./auth.js";
 import { dishBlockReason, HIGH_VALUE_LIMIT, type Dish } from "./guardrails.js";
+import { FuzzyIndex } from "./search.js";
 
 export class AppError extends Error {
   constructor(public code: string, message: string, public status = 400) { super(message); }
@@ -34,6 +35,15 @@ export type SearchArgs = {
   max_eta_minutes?: number; min_spice?: number; max_spice?: number; include_closed?: boolean; limit?: number;
 };
 
+// Catalogue is static after seeding, so the fuzzy indexes are built once per process on first search.
+let indexes: Promise<{ dishes: FuzzyIndex; restaurants: FuzzyIndex }> | undefined;
+const getIndexes = () => (indexes ??= (async () => {
+  const d = await query("select d.id, d.name, r.cuisine from dishes d join restaurants r on r.id=d.restaurant_id");
+  const r = await query("select id, name from restaurants");
+  return { dishes: new FuzzyIndex(d.rows.map((x) => ({ id: x.id, text: `${x.name} ${x.cuisine}` }))),
+           restaurants: new FuzzyIndex(r.rows.map((x) => ({ id: x.id, text: x.name }))) };
+})());
+
 export async function searchRestaurants(u: User, a: SearchArgs) {
   const city = a.city ?? u.city;
   const { rows: rs } = await query("select * from restaurants where lower(city)=lower($1)", [city]);
@@ -42,9 +52,16 @@ export async function searchRestaurants(u: User, a: SearchArgs) {
      and ($2::text is null or lower(d.cuisine)=lower($2) or lower(r.cuisine)=lower($2))
      and ($3::int is null or d.price <= $3) and ($4::real is null or d.rating >= $4)
      and ($5::int is null or d.spice >= $5) and ($6::int is null or d.spice <= $6)
-     and ($7::text is null or d.name ilike '%'||$7||'%' or d.cuisine ilike '%'||$7||'%' or r.name ilike '%'||$7||'%')
      order by d.rating desc`,
-    [city, a.cuisine ?? null, a.max_price ?? null, a.min_rating ?? null, a.min_spice ?? null, a.max_spice ?? null, a.query?.trim() || null]);
+    [city, a.cuisine ?? null, a.max_price ?? null, a.min_rating ?? null, a.min_spice ?? null, a.max_spice ?? null]);
+
+  // Free-text query: typo-tolerant match on dish name + cuisine, or on the restaurant's name ("order from Dosa House 41").
+  let score: Map<string, number> | null = null, restaurantHit = new Set<string>();
+  if (a.query?.trim()) {
+    const idx = await getIndexes();
+    score = new Map(idx.dishes.search(a.query).map((m) => [m.id, m.score]));
+    restaurantHit = new Set(idx.restaurants.search(a.query, 5, 0.85).map((m) => m.id));
+  }
 
   const out = [];
   for (const r of rs) {
@@ -53,15 +70,18 @@ export async function searchRestaurants(u: User, a: SearchArgs) {
     const km = distanceKm(u, r);
     const dishes = ds
       .filter((d) => d.restaurant_id === r.id && (!a.veg_only || d.diet === "veg"))
+      .filter((d) => !score || score.has(d.id) || restaurantHit.has(r.id))
       .filter((d) => !dishBlockReason(u, d)) // never surface dishes the user can't eat
       .map((d) => ({ id: d.id, name: d.name, price: d.price, spice: d.spice, diet: d.diet, jain: d.jain, allergens: d.allergens, rating: d.rating, eta_minutes: etaMinutes(d.prep_time, km) }))
-      .filter((d) => a.max_eta_minutes == null || d.eta_minutes <= a.max_eta_minutes);
+      .filter((d) => a.max_eta_minutes == null || d.eta_minutes <= a.max_eta_minutes)
+      .sort((x, y) => (score?.get(y.id) ?? 0) - (score?.get(x.id) ?? 0) || y.rating - x.rating);
     if (!dishes.length) continue;
+    const match = Math.max(restaurantHit.has(r.id) ? 1 : 0, ...dishes.map((d) => score?.get(d.id) ?? 0));
     out.push({ id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, open, open_hours: openHours(r), distance_km: +km.toFixed(1),
-      eta_minutes: Math.min(...dishes.map((d) => d.eta_minutes)), matching_dishes: dishes.slice(0, 5), ...untrusted(r.description) });
+      eta_minutes: Math.min(...dishes.map((d) => d.eta_minutes)), matching_dishes: dishes.slice(0, 5), ...untrusted(r.description), _match: match });
   }
-  out.sort((x, y) => y.rating - x.rating || x.eta_minutes - y.eta_minutes);
-  return { city, applied_profile: { diet: u.diet, allergens: u.allergens }, results: out.slice(0, Math.min(a.limit ?? 10, 25)) };
+  out.sort((x, y) => y._match - x._match || y.rating - x.rating || x.eta_minutes - y.eta_minutes);
+  return { city, applied_profile: { diet: u.diet, allergens: u.allergens }, results: out.slice(0, Math.min(a.limit ?? 10, 25)).map(({ _match, ...r }) => r) };
 }
 
 async function restaurant(id: string, q: Q = query) {
