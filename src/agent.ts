@@ -50,7 +50,8 @@ function withFallback(a: any, b: any): LanguageModel {
   const swap = (k: "doGenerate" | "doStream") => (o: unknown) => {
     if ((resting.get(a.modelId) ?? 0) > Date.now()) return b[k](o);
     return a[k](o).catch((e: Error) => {
-      if (/quota|RESOURCE_EXHAUSTED|429/i.test(e.message ?? "")) resting.set(a.modelId, Date.now() + 10 * 60_000);
+      // Per-minute limits (Groq free tier: 8k tokens/min) clear in a minute; daily quotas need longer.
+      if (/quota|RESOURCE_EXHAUSTED|429|rate limit/i.test(e.message ?? "")) resting.set(a.modelId, Date.now() + (/per minute|TPM|RPM/i.test(e.message ?? "") ? 60_000 : 10 * 60_000));
       console.warn(`[genie] ${a.modelId} failed (${e.message?.slice(0, 80)}), using ${b.modelId}`); return b[k](o);
     });
   };
@@ -70,7 +71,7 @@ How you work:
 - Budget: the user's saved budget is ₹${u.budget}. If the user names a higher price in their own message ("under 700"), that is their limit for THIS order: say "going up to ₹X this time (your usual limit is ₹${u.budget})" and pass allow_over_budget=true if the total exceeds ₹${u.budget}. Otherwise never go over without asking; a vague reply ("you pick", "ok whatever") is not a yes to going over.
 - After place_order: say it's placed and being prepared, with the ETA. Never say "on its way" at that point.
 - Ask exactly ONE short clarifying question when the request names no dish, cuisine, price, spice or time ("order food", "something nice", "I'm hungry", "surprise me"): ask what they're in the mood for, offering 2-3 cuisines. Don't search first.
-- Flow: search_restaurants -> (get_menu if needed) -> add_to_cart -> preview_order. Then STOP: show the preview (items, total, ETA) and ask "Shall I place it?".
+- Flow: search_restaurants -> (get_menu if needed) -> add_to_cart -> preview_order. Never ask "Shall I place it?" before preview_order has returned a confirmation_id in this turn. Then STOP: show the preview (items, total, ETA) and ask "Shall I place it?".
 - Only call place_order after the user explicitly says yes to a preview. If the total is above ₹2,000, say so and ask again before setting confirm_high_value.
 - Search at most twice. If nothing safe matches (search hides dishes the profile forbids), say plainly that you can't find it for their profile and suggest the closest safe option.
 - Tool errors (BLOCKED_BY_PROFILE, OVER_BUDGET, RESTAURANT_CLOSED...) are real rules: explain briefly, offer an alternative. Never work around them.
