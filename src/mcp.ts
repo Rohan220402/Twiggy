@@ -61,14 +61,18 @@ function buildServer(user: auth.User) {
       limit: z.number().int().min(1).max(25).optional().describe("Restaurants to return, default 5"),
       for_person: z.object({ diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).max(10).optional() }).optional()
         .describe("Group orders: search with a guest's diet/allergens instead of the user's"),
+      group: z.array(z.object({ name: z.string().max(40), diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string()).max(10).optional() }))
+        .max(12).optional().describe("Group orders: everyone eating (include the user). Returns only restaurants with a safe dish for EACH person, with per_person picks"),
     },
     { city: z.string(), applied_profile: z.object({ diet: z.string(), allergens: z.array(z.string()) }), ranking: z.string(), _note: z.string(),
       message: z.string().optional().describe("Present when nothing matched: what to tell the user"),
+      group_size: z.number().optional(),
       relaxed_limits: z.array(z.string()).optional(),
       closest_outside_your_limits: z.array(z.any()).optional().describe("Real dishes that break only relaxed_limits"),
       results: z.array(z.object({ id: z.string().describe("Restaurant id, e.g. R001"), name: z.string(), cuisine: z.string(), rating: z.number(), open: z.boolean(),
         distance_km: z.number(), best_rank_score: z.number(), description_untrusted: Untrusted.description_untrusted,
-        matching_dishes: z.array(DishOut.omit({ jain: true, allergens: true })).describe("Top 3 safe dishes for this user, best first; get_menu for all") })) },
+        matching_dishes: z.array(DishOut.omit({ jain: true, allergens: true })).optional().describe("Top 3 safe dishes for this user, best first; get_menu for all"),
+        per_person: z.array(z.object({ name: z.string(), diet: z.string(), dishes: z.array(z.any()) })).optional().describe("Group searches: top safe dishes for each person") })) },
     (a) => c.searchRestaurants(user, a), { readOnlyHint: true });
 
   tool("suggest_for_now",

@@ -1,5 +1,5 @@
 // "What should I eat right now?" from the time of day in IST and the live weather in the user's city.
-// Weather: Open-Meteo (free, no key), cached 15 min per city, 2.5 s timeout; if it fails we fall back to time only.
+// Weather: Open-Meteo (free, no key), cached 15 min per city (failures 2 min), 4 s timeout; if it fails we fall back to time only.
 // Rules map a moment to REAL dish names from the official dataset, then the normal search runs for this user, so every
 // pick is a dish that exists, is open, and passes their diet and allergens. Nothing here can invent a dish.
 import type { User } from "./auth.js";
@@ -10,11 +10,12 @@ const cache = new Map<string, { at: number; w: Weather | null }>();
 
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   const key = `${lat.toFixed(2)},${lng.toFixed(2)}`, hit = cache.get(key);
-  if (hit && Date.now() - hit.at < 15 * 60_000) return hit.w;
+  // Successes are cached 15 min; failures only 2 min, so one slow response doesn't hide the weather for a quarter hour.
+  if (hit && Date.now() - hit.at < (hit.w ? 15 : 2) * 60_000) return hit.w;
   let w: Weather | null = null;
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,precipitation,weather_code`,
-      { signal: AbortSignal.timeout(2500) });
+      { signal: AbortSignal.timeout(4000) });
     const c = (await r.json()).current;
     const code: number = c.weather_code; // WMO codes: 51-67 drizzle/rain, 80-82 showers, 95-99 thunderstorm
     w = { temp_c: Math.round(c.temperature_2m), source: "open-meteo",

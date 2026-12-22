@@ -112,3 +112,22 @@ test("group order: each item is checked against the person who eats it; preview 
   assert.equal(mine.data.results.length, 0);
   assert.ok(theirs.data.results.length > 0);
 });
+
+test("group search: only restaurants that can feed EVERY person, with safe per-person picks", async () => {
+  const { call } = await connect({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 3000 });
+  const group = [{ name: "You", diet: "veg", allergens: ["peanut"] }, { name: "Guest 2", diet: "jain" }, { name: "Guest 3", diet: "nonveg" }];
+  const s = await call("search_restaurants", { group });
+  assert.ok(s.data.results.length > 0, JSON.stringify(s.data).slice(0, 300));
+  for (const r of s.data.results) {
+    assert.equal(r.per_person.length, 3);
+    for (const [i, p] of r.per_person.entries()) {
+      assert.ok(p.dishes.length > 0, `${r.id} has nothing for ${p.name}`);
+      for (const d of p.dishes) {
+        const t = (await query("select diet, jain, allergens, restaurant_id from dishes where id=$1", [d.id])).rows[0];
+        assert.equal(t.restaurant_id, r.id);
+        if (group[i].diet === "veg") assert.ok(t.diet === "veg" && !t.allergens.includes("peanut"));
+        if (group[i].diet === "jain") assert.ok(t.diet === "veg" && t.jain);
+      }
+    }
+  }
+});

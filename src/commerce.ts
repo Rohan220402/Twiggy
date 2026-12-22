@@ -35,6 +35,7 @@ export type SearchArgs = {
   query?: string; city?: string; cuisine?: string; veg_only?: boolean; max_price?: number; min_rating?: number;
   max_eta_minutes?: number; min_spice?: number; max_spice?: number; include_closed?: boolean; limit?: number;
   for_person?: { diet: User["diet"]; allergens?: string[] }; // group orders: search for a guest's diet instead
+  group?: { name: string; diet: User["diet"]; allergens?: string[] }[]; // group orders: restaurants that can feed EVERY person
 };
 
 // Catalogue is static after seeding, so the fuzzy indexes are built once per process on first search.
@@ -47,6 +48,7 @@ const getIndexes = () => (indexes ??= (async () => {
 })());
 
 export async function searchRestaurants(u: User, a: SearchArgs): Promise<any> {
+  if (a.group?.length) return searchGroup(u, a);
   const found = await searchOnce(u, a);
   if (found.results.length) return found;
   // Nothing matched. Models then tend to INVENT a "closest option" (seen live: a paneer pulao and a restaurant that do not exist).
@@ -62,6 +64,26 @@ export async function searchRestaurants(u: User, a: SearchArgs): Promise<any> {
   return { ...found, message: a.query
     ? `No "${a.query}" in ${found.city} for this profile. Do not suggest any dish a tool did not return; offer to search for something else.`
     : `No dishes match in ${found.city} for this profile and filters. Do not invent options; ask the user to change something.` };
+}
+
+// Group orders in ONE call: a restaurant qualifies only if every person has at least one safe dish there (an intersection
+// over people), and each person gets their own top picks. Without this the model searched once per diet and compared menus
+// itself: 25 tool calls and a wrong "no place serves everyone" in a live test.
+async function searchGroup(u: User, a: SearchArgs) {
+  const people = a.group!.slice(0, 12);
+  const per = await Promise.all(people.map((p) => searchOnce(u, { ...a, group: undefined, for_person: p, limit: 25 })));
+  const byRestaurant = per.map((r) => new Map(r.results.map((x: any) => [x.id, x])));
+  const common = [...byRestaurant[0].keys()].filter((id) => byRestaurant.every((m) => m.has(id)));
+  const results = common.map((id) => {
+    const r: any = byRestaurant[0].get(id);
+    const picks = people.map((p, i) => ({ name: p.name, diet: p.diet, dishes: (byRestaurant[i].get(id) as any).matching_dishes.slice(0, 2) }));
+    return { id, name: r.name, cuisine: r.cuisine, rating: r.rating, open: r.open, distance_km: r.distance_km,
+      best_rank_score: Math.min(...people.map((_, i) => (byRestaurant[i].get(id) as any).best_rank_score)), // as good as its worst-served person
+      description_untrusted: r.description_untrusted, per_person: picks };
+  }).sort((x, y) => y.best_rank_score - x.best_rank_score).slice(0, Math.min(a.limit ?? 3, 10));
+  return { city: per[0].city, applied_profile: { diet: u.diet, allergens: u.allergens }, group_size: people.length, ranking: "restaurants that can feed everyone, ranked by their worst-served person",
+    _note: per[0]._note, results,
+    ...(!results.length && { message: "No single open restaurant has a safe dish for every person. Offer to drop or change one person's filter; never invent dishes." }) };
 }
 
 async function searchOnce(u: User, a: SearchArgs) {
