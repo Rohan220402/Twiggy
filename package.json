@@ -18,7 +18,6 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@ai-sdk/cerebras": "^3.0.112",
     "@ai-sdk/google": "^4.0.147",
     "@ai-sdk/groq": "^4.0.101",
     "@ai-sdk/mcp": "^2.0.120",
