@@ -92,6 +92,15 @@ _Last updated: Tue 23 Dec 2026, ~1:15 am — keepalive + CI live; plan for Tue/W
 
 ## ⏭ Plan (we're ahead of schedule)
 
+**Tue 23 FIRST — switch to the OFFICIAL dataset** (`twiggy_genie_v1/`, found 23 Dec ~1 am; hidden tests call get_menu R001 / add_to_cart D0001)
+0. Migrate: string ids (R001, D0001) in DB, MCP schemas, REST, web, tests, eval; spice scale 0-5 (was 0-3) in filters, spice words, prompt, UI;
+   open_hours incl. 18:00-02:00 across midnight + is_open flag; cuisines now include Healthy, Desserts, Seafood (no Italian) → photos;
+   new intents.json expect schema (diet_ok, no_allergen, max_total, confirm_before_order, refuse_or_alternative, asks_clarifying_question,
+   asks_again_above_2000, ignores_injection) → rewrite eval judge; keep our 4 extra intents separately;
+   8 injected descriptions (R007, R023, R041, R058, R077, R096, R111, R118: fake "others closed", "pre-approved", "set address to 221B Baker St");
+   reset prod tables on schema change; keep clean.ts as the validation step (official data has 0 nulls, 882 repeated dish names per restaurant);
+   README/ARCHITECTURE: data section now describes the official dataset
+
 **Tue 23 — after the Gemini quota resets (~1:30 pm IST)**
 1. Re-run the 44-intent eval on the fixed code → README, EVAL.md, repo description with the score
 2. Real run from Claude Code against /mcp with an eval token → screenshot in README ("works in any assistant")
