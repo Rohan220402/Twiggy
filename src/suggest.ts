@@ -1,28 +1,45 @@
 // "What should I eat right now?" from the time of day in IST and the live weather in the user's city.
-// Weather: Open-Meteo (free, no key), cached 15 min per city (failures 2 min), 4 s timeout; if it fails we fall back to time only.
+// Weather: Open-Meteo, then wttr.in (both free, no key), cached 15 min per city (failures 2 min); if both fail, time only.
 // Rules map a moment to REAL dish names from the official dataset, then the normal search runs for this user, so every
 // pick is a dish that exists, is open, and passes their diet and allergens. Nothing here can invent a dish.
 import type { User } from "./auth.js";
 import { searchRestaurants } from "./commerce.js";
 
-export type Weather = { temp_c: number; condition: "rain" | "clear" | "cloudy" | "storm"; source: "open-meteo" };
+export type Weather = { temp_c: number; condition: "rain" | "clear" | "cloudy" | "storm"; source: "open-meteo" | "wttr.in" };
 const cache = new Map<string, { at: number; w: Weather | null }>();
 
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   const key = `${lat.toFixed(2)},${lng.toFixed(2)}`, hit = cache.get(key);
   // Successes are cached 15 min; failures only 2 min, so one slow response doesn't hide the weather for a quarter hour.
   if (hit && Date.now() - hit.at < (hit.w ? 15 : 2) * 60_000) return hit.w;
-  let w: Weather | null = null;
+  // Open-Meteo first; on Render's shared IPs it can answer with an error body instead of data (seen live: no `current`),
+  // so fall back to wttr.in (also free, no key). Either failing just means time-only suggestions.
+  const w = (await openMeteo(lat, lng)) ?? (await wttr(lat, lng));
+  cache.set(key, { at: Date.now(), w });
+  return w;
+}
+
+async function openMeteo(lat: number, lng: number): Promise<Weather | null> {
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,precipitation,weather_code`,
       { signal: AbortSignal.timeout(4000) });
-    const c = (await r.json()).current;
-    const code: number = c.weather_code; // WMO codes: 51-67 drizzle/rain, 80-82 showers, 95-99 thunderstorm
-    w = { temp_c: Math.round(c.temperature_2m), source: "open-meteo",
+    const j = await r.json(), c = j?.current;
+    if (!r.ok || !c) { console.warn(`[weather] open-meteo ${r.status}: ${JSON.stringify(j).slice(0, 160)}`); return null; }
+    const code: number = c.weather_code; // WMO: 51-67 drizzle/rain, 80-82 showers, 95-99 thunderstorm
+    return { temp_c: Math.round(c.temperature_2m), source: "open-meteo",
       condition: code >= 95 ? "storm" : (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || c.precipitation > 0 ? "rain" : code >= 2 ? "cloudy" : "clear" };
-  } catch (e) { w = null; console.warn(`[weather] open-meteo failed: ${(e as Error).name} ${(e as Error).message?.slice(0, 120)}`); }
-  cache.set(key, { at: Date.now(), w });
-  return w;
+  } catch (e) { console.warn(`[weather] open-meteo failed: ${(e as Error).message?.slice(0, 120)}`); return null; }
+}
+
+async function wttr(lat: number, lng: number): Promise<Weather | null> {
+  try {
+    const r = await fetch(`https://wttr.in/${lat},${lng}?format=j1`, { signal: AbortSignal.timeout(5000), headers: { "user-agent": "twiggy-genie" } });
+    const c = (await r.json())?.current_condition?.[0];
+    if (!r.ok || !c) { console.warn(`[weather] wttr.in ${r.status}`); return null; }
+    const code = Number(c.weatherCode); // WWO codes: 200 / 386-395 thunder; 176, 263-321, 353-359 rain/drizzle
+    return { temp_c: Math.round(Number(c.temp_C)), source: "wttr.in",
+      condition: code === 200 || (code >= 386 && code <= 395) ? "storm" : code === 176 || (code >= 263 && code <= 321) || (code >= 353 && code <= 359) ? "rain" : code >= 116 ? "cloudy" : "clear" };
+  } catch (e) { console.warn(`[weather] wttr.in failed: ${(e as Error).message?.slice(0, 120)}`); return null; }
 }
 
 export const istHour = (now = new Date()) => (now.getUTCHours() + now.getUTCMinutes() / 60 + 5.5) % 24;
