@@ -20,7 +20,7 @@ export async function weatherAt(lat: number, lng: number): Promise<Weather | nul
     const code: number = c.weather_code; // WMO codes: 51-67 drizzle/rain, 80-82 showers, 95-99 thunderstorm
     w = { temp_c: Math.round(c.temperature_2m), source: "open-meteo",
       condition: code >= 95 ? "storm" : (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || c.precipitation > 0 ? "rain" : code >= 2 ? "cloudy" : "clear" };
-  } catch { w = null; }
+  } catch (e) { w = null; console.warn(`[weather] open-meteo failed: ${(e as Error).name} ${(e as Error).message?.slice(0, 120)}`); }
   cache.set(key, { at: Date.now(), w });
   return w;
 }
