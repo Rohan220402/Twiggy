@@ -69,7 +69,7 @@ _Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eva
 - [ ] Hinglish + voice (bonus)
 - [x] Mobile pass (22 Dec): account form, mic + EN toggle, Right now card, group cart labels checked at 375px; fixed wrapping account buttons, clipped input placeholder, wrapping logo
 - [x] Red-team review (22 Dec): `npm run redteam`, 69 attacks, 19 holes found and fixed, runs in CI
-- [ ] Bonus gaps vs brief: voice OUT (Genie speaks replies), group order via shared link
+- [x] Bonus gaps vs brief: voice OUT (Genie speaks replies), group order via shared link (live-tested 22 Dec)
 - [ ] Tomorrow: injection attacks on Genie itself (needs AI quota)
 - [ ] README (setup, test token how-to, eval results), ARCHITECTURE.md
 - [ ] Uptime pinger for Render free tier; final live checks; **submit**

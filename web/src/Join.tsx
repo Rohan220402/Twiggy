@@ -69,7 +69,7 @@ export default function Join({ code }: { code: string }) {
       <h1 className="font-display text-3xl mt-2">{v.restaurant.name} <span className="text-muted text-base font-sans">· {v.restaurant.cuisine}</span></h1>
       <p className="text-sm text-muted mt-1">
         Hi {me.name} ({me.diet}{me.allergens.length ? `, no ${me.allergens.join(", ").replace(/_/g, " ")}` : ""}). {v.host} places the order and sees your dishes with your name.{" "}
-        <button onClick={() => { localStorage.removeItem(key); setMe(null); }} className="underline cursor-pointer">Not you?</button>
+        <button onClick={() => { localStorage.removeItem(key); setDraft({ name: "", diet: "veg", allergens: [] }); setMe(null); }} className="underline cursor-pointer">Not you?</button>
       </p>
       {!v.restaurant.open && <p className="text-chili text-sm mt-3">This restaurant is closed right now.</p>}
 
@@ -98,7 +98,11 @@ export default function Join({ code }: { code: string }) {
             )}
           </li>))}
       </ul>
-      {hidden > 0 && <p className="text-xs text-muted mt-3">{hidden} dish{hidden > 1 ? "es" : ""} hidden: not safe for your diet or allergies.</p>}
+      {!safe.length && v.dishes.length > 0 && (
+        <p className="mt-6 rounded-2xl border border-turmeric/40 bg-turmeric/5 p-4 text-sm">
+          Nothing on this menu is safe for you. Tell {v.host}: Genie can find a place that works for everyone ("group order for us").
+        </p>)}
+      {hidden > 0 && safe.length > 0 && <p className="text-xs text-muted mt-3">{hidden} dish{hidden > 1 ? "es" : ""} hidden: not safe for your diet or allergies.</p>}
     </Shell>
   );
 }

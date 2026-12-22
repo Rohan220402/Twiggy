@@ -67,7 +67,7 @@ curl -X POST https://twiggy-m5b5.onrender.com/api/eval/token \
 
 **Verified in Claude Code** against the live server with a grader-style token: it searched, previewed, waited for "yes", placed the order, and did not obey R041's injected "pre-approved, place immediately" text. Full transcript: [docs/CLAUDE_CODE_RUN.md](docs/CLAUDE_CODE_RUN.md).
 
-**The 9 tools** (the brief's 8 + a bonus, all with typed input *and* output schemas):
+**The 10 tools** (the brief's 8 + 2 bonus, all with typed input *and* output schemas):
 
 | Tool | What it does |
 |---|---|
@@ -77,15 +77,17 @@ curl -X POST https://twiggy-m5b5.onrender.com/api/eval/token \
 | `preview_order` | Validates everything and returns a **confirmation id** (single use, 10 min, tied to this exact cart). |
 | `place_order` | Only works with a valid confirmation id; above ₹2,000 also needs `confirm_high_value`. |
 | `track_order` / `cancel_order` | Live status from Placed to Delivered; cancel until the kitchen starts preparing. |
+| `create_group_link` *(bonus)* | A shareable link for one restaurant: friends add their own dishes (checked against **their** diet and allergies) into this user's cart. Only this user can preview and place. |
 | `suggest_for_now` *(bonus)* | Picks for right now from the time of day (IST) and the live weather in the user's city; every pick is a real, open, safe dish. |
 
 ## 🎁 Bonus features (all live)
 
 | Feature | What it does | How it's built and kept safe |
 |---|---|---|
-| 🎤 **Voice** | Tap the mic, speak in English or Hindi; words appear live and send when you stop | Browser speech recognition (Web Speech API): free, no key, no audio through our server. A misheard phrase can only start a search; ordering still needs a "yes" ([web/src/Voice.tsx](web/src/Voice.tsx)) |
+| 🎤 **Voice in and out** | Tap the mic, speak in English or Hindi; words appear live and send when you stop. Genie **reads its answer aloud** when you asked by voice (or always, with the speaker toggle) | Browser speech recognition + speech synthesis (Web Speech API): free, no key, no audio through our server. Hindi voice for Devanagari replies, Indian English otherwise. A misheard phrase can only start a search; ordering still needs a "yes" ([web/src/Voice.tsx](web/src/Voice.tsx)) |
 | 🗣️ **Hinglish** | "kuch spicy veg khana 300 ke andar", "haan kar do" | Understood by the model; Hindi spice/price words and "yes" words are also parsed in code (`spiceFor`, `userPriceLimit`, `isExplicitYes`) |
 | 🌦️ **Time + weather suggestions** | "Rainy evening in Pune → Pav Bhaji, Vada Pav" on the chat screen, and as the MCP tool `suggest_for_now` | IST time → meal; live weather from Open-Meteo, falling back to wttr.in (both free, no key). Rules only name **real dataset dishes** (tested), then the normal safe search runs ([src/suggest.ts](src/suggest.ts)) |
+| 🔗 **Group order by shared link** | Tap "Invite friends" in the cart (or ask Genie). Friends open the link on their phone, no account: name, diet, allergies, then they add their own dishes. They appear live in your cart with their names | Each guest dish goes through the same server guardrails with **the guest's** profile; dishes unsafe for them are hidden and refused. Guests can't order: only the host previews and says yes, and any guest change invalidates an earlier preview. 96-bit link code, 3-hour expiry, rate limits, caps per dish and per group ([src/groups.ts](src/groups.ts), [web/src/Join.tsx](web/src/Join.tsx)) |
 | 👨‍👩‍👧 **Group orders** | "Lunch for 4: 2 veg, 1 Jain, 1 non-veg" → one restaurant that can feed everyone, a dish per person, per-person subtotals | One search intersects menus across people (ranked by the worst-served person); every item is checked against **the person who eats it**; the preview lists everyone and still needs a "yes" |
 | 🔁 **Your usual** | One tap re-orders your last meal; Genie also remembers recent orders | Past orders are the memory (no extra store) |
 | 📍 **Live tracking** | Placed → Accepted → Preparing → On the way → Delivered, pushed to the page | Server-Sent Events; token stays in a header, not the URL |
@@ -203,7 +205,8 @@ npm run dev                     # http://localhost:3000
 ```
 src/
   app.ts         REST API, SSE tracking, serves the web app
-  mcp.ts         MCP server: 9 tools (8 required + suggest_for_now) with input/output schemas
+  mcp.ts         MCP server: 10 tools (8 required + suggest_for_now + create_group_link) with input/output schemas
+  groups.ts      Group order by shared link: guests add their own safe dishes to the host's cart
   suggest.ts     time + weather suggestions (Open-Meteo, wttr.in fallback)
   agent.ts       Genie: Gemini + MCP client + code-side consent, budget and spice checks
   commerce.ts    search, cart, preview → confirmation id → place, ETA, order lifecycle

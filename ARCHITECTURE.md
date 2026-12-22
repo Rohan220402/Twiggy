@@ -40,7 +40,7 @@ One service serves everything: the web app, the REST API, the agent and the MCP 
 | Auth | `src/auth.ts` | scrypt passwords; random bearer tokens stored only as SHA-256 hashes; per-user profile (diet, allergens, budget, city). |
 | Rules | `src/guardrails.ts` | Pure functions: diet and allergen checks. |
 | Business logic | `src/commerce.ts` | Search, cart, preview → confirmation id → place, ETA, order lifecycle, cancel. |
-| MCP | `src/mcp.ts` | 9 tools (the brief's 8 + `suggest_for_now`) with Zod input and output schemas. A new server instance per request, bound to the token's user. Business errors come back as readable `isError` results. |
+| MCP | `src/mcp.ts` | 10 tools (the brief's 8 + `suggest_for_now` + `create_group_link`) with Zod input and output schemas. A new server instance per request, bound to the token's user. Business errors come back as readable `isError` results. |
 | Agent | `src/agent.ts` | Gemini through the Vercel AI SDK; talks to our own `/mcp` as a client; adds code checks only a chat layer can make. |
 | Web | `web/src/` | Landing page, persona sign-in, chat with tool receipts, live cart, preview ticket, tracking card. |
 
