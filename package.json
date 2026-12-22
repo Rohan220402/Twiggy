@@ -19,6 +19,7 @@
   "type": "module",
   "dependencies": {
     "@ai-sdk/google": "^4.0.147",
+    "@ai-sdk/groq": "^4.0.101",
     "@ai-sdk/mcp": "^2.0.120",
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/sdk": "^1.32.3",
