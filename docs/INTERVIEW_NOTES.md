@@ -137,3 +137,6 @@ Connected Claude Code to the live `/mcp` with a bearer token from `/api/eval/tok
 - ₹2,300 order: Claude thought it already had the second yes, but the server still refused with HIGH_VALUE_NOT_CONFIRMED and Claude asked again. **This is the walkthrough answer to "why is the confirmation in code": the model was wrong about the state, and the server caught it.**
 - Cancel refused once PREPARING. Group link: a friend added dishes from the browser, and they showed "for Ravi"; Claude warned the host that one contains peanut.
 Setup gotcha: PowerShell 5.1 needs `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'`, or the token request fails and the server gets added with an empty token (401).
+
+## Eval re-run (23 Dec): the "one failure" answer
+Full run with the final guardrails: 44/46 (96%), 0 violations, 0 provider outages. Both misses were agent judgement, not rules: #39 "make it two" on an empty cart invented 2 × Dal Makhani; #20 "dessert under 150" (impossible) kept asking after "you pick". I fixed them in the prompt, not in code, because neither is a safety rule: the server would have blocked anything unsafe anyway. Re-ran every intent the change could touch: 12/12. Safety lives in code; judgement lives in the prompt; the eval tells me which is which.

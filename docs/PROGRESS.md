@@ -148,3 +148,4 @@ _Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eva
 - **Unknown = unsafe:** missing diet → treated as non-veg; missing allergens → blocked for allergic users.
 - **A failure and the fix:** Inspector run showed ₹0/₹1 prices → `"Rs. 250"` parsed as 0.25 → fixed the parser + added a whole-dataset sanity test.
 - **Schema portability:** Inspector flagged nullable type arrays that Gemini rejects → switched to optional fields.
+- [x] 23 Dec: full eval 44\/46 (96%), 0 violations; prompt fix for #39 and #20; targeted re-run 12\/12
