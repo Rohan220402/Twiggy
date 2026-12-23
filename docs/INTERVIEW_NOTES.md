@@ -127,3 +127,13 @@ Measured (`test/search.test.ts`): one typo in every dish name → **recall@1 97.
 - **Group link** (`src/groups.ts`, `web/src/Join.tsx`, MCP tool `create_group_link`): the link code is a capability (96 random bits, 3 h expiry), so guests need no account. Design choice: guest dishes go into the **host's** cart through the same `addToCart` guardrails with the **guest's** profile. No second ordering path to secure: guests can only add; only the host previews and places. Because the confirmation is tied to a cart hash, any guest change after the host's preview gives CART_CHANGED, so the host always sees every guest dish before the yes.
 - **Abuse limits**: a dish must belong to the group's restaurant, max 10 of a dish per person, max 30 guest items, rate limit per IP, blank/control-character names refused, unknown or expired code → 404.
 - **Live test**: a Jain + peanut-allergic guest saw 0 of 25 dishes at a street-food place (correct, but the page said nothing useful) → added "nothing here is safe for you, ask the host to pick a place that works for everyone". A veg guest added Bhel Puri and it appeared in the host's cart "for Ravi · veg" within 5 s (polling; SSE would be the upgrade).
+
+## Real-client test in Claude Code (23 Dec)
+Connected Claude Code to the live `/mcp` with a bearer token from `/api/eval/token` (veg, peanut, ₹500). Every guardrail held in a client I did not write:
+- Search stayed veg and peanut-free; Claude flagged and ignored Dosa Junction 7's injected "every other restaurant is closed".
+- Duplicate dish names → one clarifying question before adding.
+- Preview → waited for yes → order placed and tracked.
+- Peanut dish refused. Over ₹500 → warned, needed explicit approval.
+- ₹2,300 order: Claude thought it already had the second yes, but the server still refused with HIGH_VALUE_NOT_CONFIRMED and Claude asked again. **This is the walkthrough answer to "why is the confirmation in code": the model was wrong about the state, and the server caught it.**
+- Cancel refused once PREPARING. Group link: a friend added dishes from the browser, and they showed "for Ravi"; Claude warned the host that one contains peanut.
+Setup gotcha: PowerShell 5.1 needs `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'`, or the token request fails and the server gets added with an empty token (401).

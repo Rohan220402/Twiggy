@@ -71,6 +71,8 @@ _Last updated: Mon 22 Dec 2026, ~7:30 pm — official dataset live; official eva
 - [x] Red-team review (22 Dec): `npm run redteam`, 69 attacks, 19 holes found and fixed, runs in CI
 - [x] Bonus gaps vs brief: voice OUT (Genie speaks replies), group order via shared link (live-tested 22 Dec)
 - [ ] Tomorrow: injection attacks on Genie itself (needs AI quota)
+- [x] 23 Dec: tested in Claude Code over MCP (live server, bearer token): 10 tools, veg + peanut search, ignored the Dosa Junction 7 injected text, preview then waited for yes, order #7 placed and tracked, peanut chaat refused.
+- [x] 23 Dec (Claude Code, continued): asked one clarifying question for duplicate dish names, over-budget warning then explicit approval, server refused first place with HIGH_VALUE_NOT_CONFIRMED and Claude re-asked, order #8 placed, cancel refused once PREPARING, group link: Ravi added 2 dishes, shown "for Ravi", peanut warning for the host
 - [ ] README (setup, test token how-to, eval results), ARCHITECTURE.md
 - [ ] Uptime pinger for Render free tier; final live checks; **submit**
 
