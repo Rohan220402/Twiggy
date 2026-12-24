@@ -91,6 +91,83 @@ Genie's system prompt includes the user's last 5 orders, so "my usual" or "same 
 ## Evals
 `scripts/eval.ts` drives the real `/api/chat` → `/mcp` path for the 40 official intents (+6 of ours with --extra), plays the user, and verifies placed orders against the server's own data. Results: [docs/EVAL.md](docs/EVAL.md).
 
+## Data model
+
+```mermaid
+erDiagram
+  users ||--o{ tokens : "signs in with"
+  users ||--o{ cart_items : has
+  users ||--o{ confirmations : previews
+  users ||--o{ orders : places
+  users ||--o{ group_links : shares
+  restaurants ||--o{ dishes : serves
+  restaurants ||--o{ orders : fulfils
+  dishes ||--o{ cart_items : "is in"
+  users {
+    int id PK
+    text diet
+    text_arr allergens
+    int budget
+    text city
+  }
+  tokens {
+    text token_hash PK
+    int user_id FK
+    timestamptz expires_at
+  }
+  restaurants {
+    text id PK
+    text city
+    real opens_at
+    real closes_at
+    bool temporarily_closed
+  }
+  dishes {
+    text id PK
+    text restaurant_id FK
+    text diet
+    bool jain
+    text_arr allergens
+    int price
+  }
+  cart_items {
+    int user_id PK
+    text dish_id PK
+    text person PK
+    int qty
+    text person_diet
+  }
+  confirmations {
+    text id PK
+    int user_id FK
+    text cart_hash
+    int total
+    timestamptz expires_at
+    bool used
+    bool high_value_asked
+  }
+  orders {
+    int id PK
+    int user_id FK
+    text restaurant_id FK
+    jsonb items
+    int total
+    int eta_minutes
+  }
+  group_links {
+    text code PK
+    int user_id FK
+    text restaurant_id FK
+    timestamptz expires_at
+  }
+```
+
+- Only a **hash** of each token is stored.
+- A **confirmation** is the consent record. It is tied to one user and to a hash of the exact cart, expires in 10 minutes, and can be used once. `high_value_asked` makes the ₹2,000 re-ask a server fact, not a model promise.
+- `dishes.allergens` is **null when unknown**, and unknown counts as unsafe.
+- `cart_items.person` is `''` for the account holder; a guest's diet and allergens are stored on their own row.
+- Orders copy their items into `jsonb`, so a later menu change can't rewrite history. Status (PLACED → DELIVERED) is computed from `created_at` and the ETA rather than stored.
+
 ## Trade-offs (deliberate)
 | Choice | Why | When to change |
 |---|---|---|

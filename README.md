@@ -46,6 +46,40 @@ Every tool call is shown on screen as a receipt you can open. Nothing is ordered
 4. Tap the 🎤 mic and just say it (English or Hindi), or tap a **Right now** pick (time of day + live weather).
 5. Click the profile chip (top right) to change your diet, allergies, budget or city.
 
+## 🔑 Test logins
+
+No password needed for the demo people: on `/chat`, click a name.
+
+| Person | Profile | Good for testing |
+|---|---|---|
+| Priya | veg, peanut allergy, ₹500, Bengaluru | allergen and diet refusals |
+| Arjun | Jain | Jain-only dishes |
+| Meera | eggetarian, dairy-free | egg allowed, dairy blocked |
+| Kabir | non-veg, ₹2,500 | the ₹2,000 second confirmation |
+
+Or **Create account** with any email and password. For MCP clients, mint a token with any profile: `POST /api/eval/token` (see below).
+
+## ✅ Feature status
+
+| Requirement | Status |
+|---|---|
+| M1 Auth + profile (address, diet, allergens, budget) | ✅ Demo people, real sign-up/login, token per user |
+| M2 Commerce (filters, ETA, PLACED → DELIVERED, closed restaurants refuse) | ✅ |
+| M3 MCP server (typed tools, per-user auth, works in a real client) | ✅ 10 tools, verified in Claude Code |
+| M4 Genie (multi-turn, one clarifying question, preview then "yes") | ✅ |
+| M5 Guardrails in code (allergen, diet, budget, ₹2,000 re-ask, injected text) | ✅ 69-attack red-team in CI |
+| M6 Evals (success, violations, tool calls, latency, cost) | ✅ 44/46, 0 violations |
+| G1 Streaming tool trace · G2 preference memory · G3 live tracking (SSE) | ✅ |
+| Bonus: voice in and out, Hinglish, group order by shared link, time/weather suggestions | ✅ |
+| OAuth for claude.ai web connectors (RFC 9728) | ❌ Bearer tokens only; Claude Code, Cursor and Inspector work |
+
+## 🤖 AI usage log
+
+- **Building:** written with Claude Code as a pair programmer. I set the design (guardrails in code, confirmation id, eval method), reviewed every change, and ran the tests and live checks myself.
+- **Reviewing:** a separate AI security reviewer read the code cold. The resulting red-team script found 19 holes on its first run; all are fixed and the script runs in CI.
+- **Inside the product:** Genie uses Gemini (gemini-3-flash-preview) with Groq gpt-oss-120b and lighter Gemini models as fallbacks, all on free tiers. The model only chooses tools; every safety rule is enforced by the server.
+- **Measured, not assumed:** the eval runs the real agent against the real MCP server (latest run: 46 intents, $0.70 total).
+
 ## 🔌 Use it from your own AI assistant
 
 **1. Get a token** (creates a fresh user with that profile):
