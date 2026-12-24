@@ -82,6 +82,8 @@ export default function Chat({ onSignOut }: { onSignOut: () => void }) {
   const itemCount = cart?.items.reduce((n, i) => n + i.qty, 0) ?? 0;
 
   const send = (text: string) => { if (!text.trim() || busy) return; stopSpeaking(); sendMessage({ text }); setInput(""); };
+  // A cuisine tile on the landing page leaves its choice here: pre-fill it, the user still presses send.
+  useEffect(() => { const q = sessionStorage.getItem("genie.ask"); if (q) { sessionStorage.removeItem("genie.ask"); setInput(q); } }, []);
 
   // Voice out: a reply is read aloud when the user asked by voice, or always if the speaker toggle is on.
   const [talk, setTalk] = useState(() => localStorage.getItem("genie.talk") === "1");
@@ -201,7 +203,7 @@ function ProfileChip({ me, onSaved }: { me: Me; onSaved: (m: Me) => void }) {
 }
 
 type Suggest = { why: string; moment: string; weather: { temp_c: number; condition: string } | null;
-  picks: { dish_id: string; dish: string; restaurant: string; price: number; eta_minutes: number }[] };
+  picks: { dish_id: string; dish: string; restaurant: string; restaurant_id: string; price: number; eta_minutes: number }[] };
 
 // Time + weather picks (GET /api/suggestions): real, open, safe dishes for this user right now.
 function RightNow({ onPick }: { onPick: (t: string) => void }) {
@@ -216,7 +218,7 @@ function RightNow({ onPick }: { onPick: (t: string) => void }) {
       <p className="text-sm text-cream/80 mt-1 first-letter:uppercase">{s.why}</p>
       <div className="flex flex-wrap gap-2 mt-3">
         {s.picks.map((p) => (
-          <button key={p.dish_id} onClick={() => onPick(`Order ${p.dish} from ${p.restaurant}`)}
+          <button key={p.dish_id} onClick={() => onPick(`Order ${p.dish} (${p.dish_id}) from ${p.restaurant} (${p.restaurant_id})`)}
             className="text-left rounded-xl border border-ash px-3 py-2 hover:border-saffron/60 transition-colors cursor-pointer">
             <span className="block text-sm">{p.dish}</span>
             <span className="block text-[11px] text-muted tnum">{p.restaurant} · {inr(p.price)} · {p.eta_minutes} min</span>

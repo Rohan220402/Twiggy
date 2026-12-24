@@ -204,7 +204,7 @@ function Assistants() {
           <div className="rounded-2xl border border-ash bg-ink overflow-hidden" role="tabpanel">
             <div className="flex items-center px-4 h-10 border-b border-ash font-mono text-[11px] text-muted">
               {c.file}<div className="flex-1" />
-              <button onClick={() => { navigator.clipboard.writeText(c.text); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="flex items-center gap-1.5 hover:text-cream cursor-pointer" aria-label={`Copy ${c.name} setup`}>
+              <button onClick={() => { navigator.clipboard?.writeText(c.text).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="flex items-center gap-1.5 hover:text-cream cursor-pointer" aria-label={`Copy ${c.name} setup`}>
                 {copied ? <><Check size={12} className="text-cardamom" /> copied</> : <><Copy size={12} /> copy</>}
               </button>
             </div>
@@ -229,7 +229,7 @@ function Cuisines() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-12">
           {Object.entries(PHOTOS).map(([name, p], i) => (
             <Reveal key={name} delay={i * 0.05}>
-              <button onClick={go} className="group relative block w-full aspect-[4/3] overflow-hidden rounded-2xl border border-ash cursor-pointer text-left" aria-label={`Order ${name} with Genie`}>
+              <button onClick={() => { sessionStorage.setItem("genie.ask", `${name} please`); go(); }} className="group relative block w-full aspect-[4/3] overflow-hidden rounded-2xl border border-ash cursor-pointer text-left" aria-label={`Order ${name} with Genie`}>
                 <img src={img(p, 700, 525)} alt={`${name} dish`} loading="lazy" className="graded absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/30 to-transparent" />
                 <div className="absolute bottom-0 inset-x-0 p-5 flex items-end justify-between">
