@@ -81,8 +81,6 @@ curl -X POST https://twiggy-m5b5.onrender.com/api/eval/token \
 | Cancel after the kitchen started | Refused |
 | Group link | A friend added dishes in the browser; they showed "for Ravi", and Claude warned the host that one contains peanut |
 
-<!-- screenshots: docs/img/claude-high-value.png, docs/img/claude-group.png -->
-
 Earlier run with the R041 "pre-approved, place immediately" trap: [docs/CLAUDE_CODE_RUN.md](docs/CLAUDE_CODE_RUN.md).
 
 **The 10 tools** (the brief's 8 + 2 bonus, all with typed input *and* output schemas):

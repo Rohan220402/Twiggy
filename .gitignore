@@ -3,3 +3,8 @@ node_modules
 .pglite
 dist
 twiggy_genie_v1/
+
+# personal notes (kept locally, not published)
+docs/GENIE_PLAN.md
+docs/PROGRESS.md
+docs/INTERVIEW_NOTES.md
