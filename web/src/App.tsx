@@ -17,7 +17,7 @@ const PERSONAS: { label: string; blurb: string; diet: Diet; allergens: string[];
 
 export default function App() {
   const [token, setTok] = useState(getToken());
-  const signOut = () => { setToken(null); setTok(null); };
+  const signOut = () => { setToken(null); setTok(null); document.title = "Genie · Twiggy"; };
   return (
     <>
       <Toaster theme="dark" position="bottom-center" toastOptions={{ className: "!bg-char !border-ash !text-cream !font-sans" }} />
