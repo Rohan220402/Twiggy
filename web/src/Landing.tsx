@@ -129,7 +129,7 @@ function Hero() {
             <a href="#mcp" className="rounded-full border border-ash px-6 py-3 hover:border-cream/40">Use it from Claude</a>
           </motion.div>
           <div className="flex gap-8 mt-12 font-mono text-xs text-muted">
-            <span><b className="text-cream text-lg font-display not-italic block tnum">9</b>MCP tools</span>
+            <span><b className="text-cream text-lg font-display not-italic block tnum">10</b>MCP tools</span>
             <span><b className="text-cream text-lg font-display block tnum">120</b>kitchens · 6 cities</span>
             <span><b className="text-cream text-lg font-display block tnum">0</b>orders without a yes</span>
           </div>

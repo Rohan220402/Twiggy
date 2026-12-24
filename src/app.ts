@@ -57,6 +57,12 @@ function rateLimit(max: number, windowMs = 60_000, by: (req: Request) => string 
 export function createApp() {
   const app = express();
   app.set("trust proxy", 1); // real client IP behind Render's proxy
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.set({ "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "strict-origin-when-cross-origin",
+      "strict-transport-security": "max-age=31536000" });
+    next();
+  });
   app.use(express.json({ limit: "100kb" }));
   app.get("/health", (_req, res) => res.json({ ok: true }));
   app.all("/mcp", rateLimit(240), (req, res) => mcpHandler(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.status(500).end(); }));
@@ -143,5 +149,11 @@ export function createApp() {
     });
   }));
   app.post("/api/orders/:id/cancel", h(async (req) => c.cancelOrder(req.user, int.parse(req.params.id))));
+  // Malformed JSON and other uncaught errors: a short JSON error, never an HTML page or a stack trace.
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const status = err?.status ?? err?.statusCode ?? 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: status === 400 ? "BAD_REQUEST" : "SERVER_ERROR", message: status === 400 ? "Malformed request body." : "Something went wrong." });
+  });
   return app;
 }
