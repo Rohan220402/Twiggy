@@ -180,3 +180,12 @@ test("suggestions: picks are real, open, and safe for this user (weather optiona
     assert.ok(truth.diet === "veg" && !truth.allergens.includes("dairy") && truth.city === "Pune" && !truth.temporarily_closed, p.dish);
   }
 });
+
+test("search: a dish named together with its restaurant finds it (Right-now picks send this)", async () => {
+  const t = await evalUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+  const r = (await query("select r.name, d.name as dish, d.id from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Bengaluru' and d.diet='veg' and not ('peanut' = any(coalesce(d.allergens,'{}'))) and d.allergens is not null and not r.temporarily_closed limit 1")).rows[0];
+  const res = (await call("GET", `/api/restaurants?query=${encodeURIComponent(`${r.dish} from ${r.name}`)}&include_closed=true`, t)).body;
+  const ids = res.results.flatMap((x: any) => x.matching_dishes.map((d: any) => d.id));
+  assert.ok(ids.includes(r.id), `${r.dish} from ${r.name} → ${JSON.stringify(res).slice(0, 200)}`);
+  assert.ok(res.results.every((x: any) => x.name === r.name), "only the named restaurant");
+});

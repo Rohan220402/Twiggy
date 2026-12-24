@@ -98,16 +98,29 @@ async function searchOnce(u: User, a: SearchArgs) {
     [city, a.cuisine ?? null, a.max_price ?? null, a.min_rating ?? null, a.min_spice ?? null, a.max_spice ?? null]);
 
   // Free-text query: typo-tolerant match on dish name + cuisine, or on the restaurant's name ("order from Dosa House 41").
-  let score: Map<string, number> | null = null, restaurantHit = new Set<string>();
+  let score: Map<string, number> | null = null, restaurantHit = new Set<string>(), onlyIn: Set<string> | null = null;
   if (a.query?.trim()) {
     const idx = await getIndexes();
-    score = new Map(idx.dishes.search(a.query).map((m) => [m.id, m.score]));
-    restaurantHit = new Set(idx.restaurants.search(a.query, 5, 0.85).map((m) => m.id));
+    // "Pav Bhaji from Urban Junction 109": a restaurant named in full narrows the search to it, and the rest is the dish.
+    const nameRe = (n: string) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    const named = rs.filter((r) => nameRe(r.name).test(a.query!));
+    let q = a.query;
+    if (named.length) {
+      onlyIn = new Set(named.map((r) => r.id));
+      for (const r of named) q = q.replace(nameRe(r.name), " ");
+      q = q.replace(/\b(from|at|in)\b/gi, " ").replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
+    }
+    if (named.length && !q) restaurantHit = onlyIn!;
+    else {
+      score = new Map(idx.dishes.search(q).map((m) => [m.id, m.score]));
+      if (!named.length) restaurantHit = new Set(idx.restaurants.search(q, 5, 0.85).map((m) => m.id));
+    }
   }
 
   // Pass 1: every safe, in-range candidate dish per open restaurant.
   const perRestaurant = [];
   for (const r of rs) {
+    if (onlyIn && !onlyIn.has(r.id)) continue;
     const open = isOpen(r);
     if (!open && !a.include_closed) continue;
     const km = distanceKm(u, r);
